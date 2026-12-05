@@ -1,0 +1,20 @@
+# Console-only logging for ChromaDB, so the container can run with a
+# read-only root filesystem (the stock config also writes ./chroma.log).
+version: 1
+disable_existing_loggers: false
+formatters:
+  default:
+    format: "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+handlers:
+  console:
+    class: logging.StreamHandler
+    formatter: default
+    stream: ext://sys.stdout
+root:
+  level: WARNING
+  handlers: [console]
+loggers:
+  chromadb:
+    level: INFO
+  uvicorn:
+    level: INFO

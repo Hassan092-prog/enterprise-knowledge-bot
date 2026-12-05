@@ -1,4 +1,23 @@
-node_modules/
-.next/
-.git/
+# Secrets: never in the build context
+.env*
+
+# Installed / built output (rebuilt inside the image)
+node_modules
+.next
+tsconfig.tsbuildinfo
+
+# VCS / editor / OS
+.git
+.gitignore
+.vscode
+.idea
+
+# Python leftovers, if any
+venv
+__pycache__
+
+# Not needed in the image
+npm-debug.log*
 README.md
+Dockerfile
+.dockerignore

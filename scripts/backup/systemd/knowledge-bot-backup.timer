@@ -1,8 +1,9 @@
 [Unit]
-Description=Nightly Backup Timer for Enterprise Knowledge Bot
+Description=Nightly backup timer for Enterprise Knowledge Bot
 
 [Timer]
-OnCalendar=*-*-* 03:30:00
+# 03:00 India time (= 21:30 UTC; the server runs on UTC), far from docker-cleanup.timer (04:00 UTC).
+OnCalendar=*-*-* 03:00:00 Asia/Kolkata
 Persistent=true
 RandomizedDelaySec=300
 Unit=knowledge-bot-backup.service

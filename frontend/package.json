@@ -28,5 +28,9 @@
     "eslint-config-next": "16.2.10",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "next": { "postcss": "^8.5.23" },
+    "prismjs": "^1.30.0"
   }
 }

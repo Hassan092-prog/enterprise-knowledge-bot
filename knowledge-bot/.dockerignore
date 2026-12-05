@@ -1,9 +1,35 @@
-db_data/
-data/
+# Secrets: never in the build context
+.env*
+
+# VCS / editor / OS
+.git
+.gitignore
+.vscode
+.idea
+*.swp
+
+# Python build artefacts and local environments
+venv/
+.venv/
 __pycache__/
 *.pyc
-.env
-.venv/
-venv/
-.git/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node (in case anything lands here)
 node_modules/
+.next/
+
+# Runtime data: mounted at run time, never baked into the image
+data/
+db_data/
+chroma_data/
+minio_data/
+logs/
+*.log
+
+# Not needed in the production image
+tests/
+Dockerfile
+.dockerignore

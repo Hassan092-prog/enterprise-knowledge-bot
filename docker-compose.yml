@@ -1,207 +1,209 @@
-services:
-  redis:
-    image: redis:7-alpine
-    container_name: knowledge-bot-redis
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 512M
-        reservations:
-          memory: 64M
+# Enterprise Knowledge Bot: full stack.
+# Secrets and settings come from ./.env (chmod 600, git-ignored). See .env.example.
+# Only frontend (3000) and backend (8000) are published, on 127.0.0.1.
+name: knowledge-bot
 
+x-hardening: &hardening
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# Settings shared by backend and worker.
+x-app-env: &app-env
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set in .env}@db:5432/${POSTGRES_DB:-chatdb}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set in .env}@redis:6379/0
+  CHROMA_HOST: chromadb
+  CHROMA_PORT: "8000"
+  STORAGE_BACKEND: local
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set in .env}
+  CORS_ORIGINS: ${CORS_ORIGINS:-}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LLM_PROVIDER: ${LLM_PROVIDER:-groq}
+  LLM_MODEL: ${LLM_MODEL:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
+  SSO_ENABLED: ${SSO_ENABLED:-true}
+  SSO_FRONTEND_URL: ${SSO_FRONTEND_URL:-}
+  SSO_ENTITY_ID: ${SSO_ENTITY_ID:-}
+  SSO_ACS_URL: ${SSO_ACS_URL:-}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+  MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+  MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:-}
+  GRAPH_ENABLED: ${GRAPH_ENABLED:-true}
+  GRAPH_EXTRACTION_MODE: ${GRAPH_EXTRACTION_MODE:-hybrid}
+
+x-app-volumes: &app-volumes
+  - ${KB_DATA_ROOT:-/mnt/SG1T/docker-data/knowledge-bot}/data:/app/data
+  - applogs:/app/logs
+
+services:
   db:
-    image: postgres:15-alpine
-    container_name: knowledge-bot-db
+    <<: *hardening
+    image: postgres:16-alpine
+    user: "70:70"                       # 'postgres' in the alpine image
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-chatdb}
-    ports:
-      - "${POSTGRES_PORT_BIND:-5433}:5432"
     volumes:
-      - ./knowledge-bot/db_data:/var/lib/postgresql/data
-    restart: unless-stopped
+      - pgdata:/var/lib/postgresql/data  # named volume on the SSD
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
+    shm_size: 128m
+    networks: [data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-chatdb}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 20s
     deploy:
       resources:
-        limits:
-          cpus: '1.5'
-          memory: 2G
-        reservations:
-          memory: 256M
+        limits: {cpus: "1.5", memory: 2G}
+
+  redis:
+    <<: *hardening
+    image: redis:7.4-alpine
+    user: "999:1000"                    # 'redis' in the alpine image
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set in .env}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set in .env}
+    volumes:
+      - redisdata:/data                 # named volume on the SSD (AOF keeps revocations)
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 512M}
 
   chromadb:
-    image: chromadb/chroma:0.5.20
-    container_name: knowledge-bot-chromadb
-    ports:
-      - "${CHROMA_PORT_BIND:-8001}:8000"
+    <<: *hardening
+    image: chromadb/chroma:0.5.20         # must match chromadb==0.5.20 in requirements.txt
+    user: "1000:1000"
+    environment:
+      IS_PERSISTENT: "TRUE"
+      PERSIST_DIRECTORY: /chroma/chroma
+      ANONYMIZED_TELEMETRY: "FALSE"
+      ALLOW_RESET: "FALSE"
+      CHROMA_LOG_CONFIG: /config/log_config.yml
     volumes:
-      - ./knowledge-bot/chroma_data:/chroma/chroma
-    restart: unless-stopped
+      - ${KB_DATA_ROOT:-/mnt/SG1T/docker-data/knowledge-bot}/chroma:/chroma/chroma
+      - ./docker/chroma/log_config.yml:/config/log_config.yml:ro
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [data]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/heartbeat', timeout=4)"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 20s
     deploy:
       resources:
-        limits:
-          cpus: '1.5'
-          memory: 2G
-        reservations:
-          memory: 256M
-
-  minio:
-    image: minio/minio:RELEASE.2023-09-07T02-05-02Z
-    container_name: knowledge-bot-minio
-    command: server /data --console-address ":9001"
-    ports:
-      - "${MINIO_PORT:-9010}:9000"
-      - "${MINIO_CONSOLE_PORT:-9011}:9001"
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
-    volumes:
-      - ./knowledge-bot/minio_data:/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 1G
-        reservations:
-          memory: 128M
+        limits: {cpus: "1.5", memory: 2G}
 
   backend:
-    build:
-      context: ./knowledge-bot
-      dockerfile: Dockerfile
-    container_name: knowledge-bot-backend
-    depends_on:
-      db:
-        condition: service_healthy
-      chromadb:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    ports:
-      - "8000:8000"
-    volumes:
-      - ./knowledge-bot/data:/app/data
-      - ./knowledge-bot/src:/app/src
-      - ./knowledge-bot/api:/app/api
-      - ./knowledge-bot/scripts:/app/scripts
-      - ./knowledge-bot/tests:/app/tests
-    env_file:
-      - ./knowledge-bot/.env
+    <<: *hardening
+    build: {context: ./knowledge-bot}
+    image: knowledge-bot-backend:local
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-chatdb}
-      - CHROMA_HOST=chromadb
-      - CHROMA_PORT=8000
-      - REDIS_URL=redis://redis:6379/0
-      - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
-      - S3_ENDPOINT_URL=${S3_ENDPOINT_URL:-http://minio:9000}
-      - S3_PUBLIC_ENDPOINT_URL=${S3_PUBLIC_ENDPOINT_URL:-http://localhost:9010}
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
-      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-enterprise-documents}
-      - S3_REGION=${S3_REGION:-us-east-1}
-    restart: unless-stopped
+      <<: *app-env
+      # Trust X-Forwarded-For only from the pinned 'web' subnet (the Docker gateway that
+      # host nginx arrives through, and the frontend's /api rewrite). uvicorn 0.34 walks
+      # the header right-to-left and returns the first address NOT in this range, so a
+      # client-supplied leftmost entry is ignored. Never use "*" here.
+      FORWARDED_ALLOW_IPS: 172.30.42.0/24
+    volumes: *app-volumes
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [data, web]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      chromadb: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "scripts/healthcheck.py"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 60s
+      start_period: 90s
     deploy:
       resources:
-        limits:
-          cpus: '2.0'
-          memory: 4G
-        reservations:
-          memory: 512M
+        limits: {cpus: "2.0", memory: 4G}
 
   worker:
-    build:
-      context: ./knowledge-bot
-      dockerfile: Dockerfile
-    container_name: knowledge-bot-worker
-    command: celery -A src.worker.celery_app worker --loglevel=info
-    depends_on:
-      redis:
-        condition: service_healthy
-      db:
-        condition: service_healthy
-      chromadb:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    volumes:
-      - ./knowledge-bot/data:/app/data
-      - ./knowledge-bot/src:/app/src
-    env_file:
-      - ./knowledge-bot/.env
+    <<: *hardening
+    image: knowledge-bot-backend:local   # same image as backend
+    command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-chatdb}
-      - CHROMA_HOST=chromadb
-      - CHROMA_PORT=8000
-      - REDIS_URL=redis://redis:6379/0
-      - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
-      - S3_ENDPOINT_URL=${S3_ENDPOINT_URL:-http://minio:9000}
-      - S3_PUBLIC_ENDPOINT_URL=${S3_PUBLIC_ENDPOINT_URL:-http://localhost:9010}
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
-      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-enterprise-documents}
-      - S3_REGION=${S3_REGION:-us-east-1}
-    restart: unless-stopped
+      <<: *app-env
+    volumes: *app-volumes
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [data, web]               # 'web' gives outbound internet for LLM APIs
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A src.worker.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 90s
     deploy:
       resources:
-        limits:
-          cpus: '2.0'
-          memory: 4G
-        reservations:
-          memory: 512M
+        limits: {cpus: "2.0", memory: 4G}
 
   frontend:
+    <<: *hardening
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-    container_name: knowledge-bot-frontend
-    ports:
-      - "3000:3000"
-    environment:
-      - HOSTNAME=0.0.0.0
-      - PORT=3000
+      args:
+        BACKEND_INTERNAL_URL: http://backend:8000/:path*
+    image: knowledge-bot-frontend:local
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [web]
     depends_on:
-      backend:
-        condition: service_healthy
-    restart: unless-stopped
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     deploy:
       resources:
-        limits:
-          cpus: '1.0'
-          memory: 1G
-        reservations:
-          memory: 128M
+        limits: {cpus: "1.0", memory: 1G}
+
+networks:
+  data:
+    internal: true    # db, redis, chroma: no internet, no host ports
+  web:
+    # Pinned so FORWARDED_ALLOW_IPS can name it. Free on this host
+    # (in use: 172.17-172.21 by other projects).
+    ipam:
+      config:
+        - subnet: 172.30.42.0/24
+          gateway: 172.30.42.1
+
+volumes:
+  pgdata:
+  redisdata:
+  applogs:

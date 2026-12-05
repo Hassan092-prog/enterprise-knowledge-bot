@@ -1,11 +1,11 @@
 [Unit]
-Description=Enterprise Knowledge Bot Nightly Backup
-After=network.target knowledge-bot-chroma.service knowledge-bot-minio.service
+Description=Enterprise Knowledge Bot nightly backup (Docker Compose stack)
+After=docker.service
 
 [Service]
 Type=oneshot
 WorkingDirectory=/home/hassan/Documents/Hassan/coding_projects/enterprise-knowledge-bot
 ExecStart=/home/hassan/Documents/Hassan/coding_projects/enterprise-knowledge-bot/scripts/backup/kb_backup.sh
-
-[Install]
-WantedBy=default.target
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
