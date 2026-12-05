@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@tailwindcss/oxide-linux-x64-gnu": "^4.3.5",
-    "next": "15.1.6",
+    "next": "15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-hot-toast": "^2.6.0",
