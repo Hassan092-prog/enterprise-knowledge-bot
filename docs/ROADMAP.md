@@ -23,6 +23,7 @@
 | **Phase 11** | **Observability & Cost Governance** | OpenTelemetry spans, tenant token accounting & budget caps | ✅ **Completed** |
 | **Phase 12** | **Enterprise SSO & SAML / OAuth2** | Corporate Identity Providers (Okta / Azure AD / OIDC) | ✅ **Completed** |
 | **Phase 13** | **Native Linux Migration & Resource Optimization** | Nginx Reverse Proxy + Systemd User Units (9 GB storage reclaimed) | ✅ **Completed** |
+| **Phase 14** | **Backup & Disaster Recovery** | Nightly systemd backups & verified restore drill | ✅ **Completed** |
 
 ---
 
@@ -148,6 +149,18 @@ Running all 7 services inside Docker containers incurred heavy multi-gigabyte st
 5. **Storage Reclaimed:**
    - Removed project containers and images, freeing **9 GB of disk space** (disk usage dropped from 71% to 63%, leaving 42 GB free).
    - Server safety preserved: other Docker containers (`portfolio`, `twentycrm`, `taskmanager`, `ai-validation`) were completely untouched.
+
+---
+
+### Phase 14: Backup & Disaster Recovery ✅ Completed
+*(Completed: Nightly automated backups & non-destructive restore drill)*
+1. **Automated Nightly Backup Script (`scripts/backup/kb_backup.sh`):**
+   - Backs up PostgreSQL (`chatdb.dump` via `pg_dump -Fc` + `~/.pgpass`), Redis (`redis.rdb` via `redis-cli --rdb`), MinIO (`minio.tar.gz`), ChromaDB (`chroma.tar.gz` with brief stop/restart and `EXIT` trap safety; 3s observed downtime), and runtime systemd/Nginx/`.env.production` configs into `~/backups/knowledge-bot/<YYYY-MM-DD_HHMM>/` (mode `0700`).
+   - Generates `MANIFEST.txt` with byte sizes, SHA-256 checksums, and a trailing `SUCCESS` line, and enforces 7-day retention while always keeping the newest backup.
+2. **Systemd Timer Automation (`scripts/backup/systemd/`):**
+   - Installed `knowledge-bot-backup.service` and `knowledge-bot-backup.timer` (`OnCalendar=*-*-* 03:30:00`, `Persistent=true`, `RandomizedDelaySec=300`) under `~/.config/systemd/user/`.
+3. **Non-Destructive Restore Drill (`scripts/backup/kb_restore_drill.sh`):**
+   - Refuses `chatdb` as target; verifies `MANIFEST.txt` SHA-256 checksums and `SUCCESS` marker, restores `chatdb.dump` into scratch database `kb_restore_drill` (verified matching row counts across `tenants`, `users`, `chat_sessions`, `chat_messages`, `knowledge_nodes`, `knowledge_edges`, `tenant_sso_configs`), checks `redis.rdb` with `redis-check-rdb` (77 keys), verifies MinIO object count/bytes (12 files, 33,444 bytes), checks Chroma SQLite `PRAGMA integrity_check=ok` and `embeddings` count (83, matching live Chroma), and drops `kb_restore_drill` + `/tmp/kb-restore-drill` on exit.
 
 ---
 

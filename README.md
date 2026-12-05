@@ -149,7 +149,7 @@ The project supports both **Native Host Linux (Systemd + Nginx)** for minimal re
 │   │   └── worker.py               # Celery application & asynchronous ingestion worker tasks
 │   ├── scripts/
 │   │   ├── healthcheck.py          # Container health check probe
-│   │   ├── migrate_local_to_s3.py  # Local disk to MinIO S3 object migration tool
+│   │   ├── migrate_uploads_to_minio.py # Local disk to MinIO S3 object migration tool
 │   │   ├── test_live_ingest_query.py # Live end-to-end upload, Celery indexing & SSE query check
 │   │   └── verify_multi_tenancy.py # Comprehensive 24-check multi-tenancy diagnostic suite
 │   ├── tests/                      # Unit, API, and Knowledge Graph test suites
@@ -191,6 +191,25 @@ DATABASE_URL=postgresql://postgres:password@127.0.0.1:5433/chatdb ./venv/bin/pyt
 
 # Run live end-to-end ingestion and query pipeline verification
 DATABASE_URL=postgresql://postgres:password@127.0.0.1:5433/chatdb ./venv/bin/python scripts/test_live_ingest_query.py
+```
+
+#### 3. Backups & Restore
+
+Automated nightly backups run via `knowledge-bot-backup.timer` (`03:30 UTC` daily with up to 5 min randomized delay, `Persistent=true`) into `~/backups/knowledge-bot/<YYYY-MM-DD_HHMM>/` (mode `0700`, 7-day retention keeping at least the newest backup):
+
+- **Coverage:** PostgreSQL `chatdb` (`pg_dump -Fc` using `~/.pgpass`), Redis RDB snapshot (`redis-cli --rdb`), MinIO `minio_data/` archive, ChromaDB `chroma_data/` archive (service stopped briefly for snapshot consistency and restarted via `EXIT` trap; ~3s downtime), runtime systemd/Nginx/`.env.production` configs, and `MANIFEST.txt` (byte sizes, SHA-256 checksums, and trailing `SUCCESS`).
+- **Safety:** Never restore into live `chatdb` without explicit operator approval and service downtime. Routine verification restores strictly into scratch database `kb_restore_drill` and cleans up afterward.
+
+```bash
+# Run an on-demand backup manually
+systemctl --user start knowledge-bot-backup.service
+journalctl --user -u knowledge-bot-backup.service -n 50 --no-pager
+
+# Run a non-destructive restore drill against the latest backup
+./scripts/backup/kb_restore_drill.sh "$(ls -1dt ~/backups/knowledge-bot/*/ | head -n1)"
+
+# Check timer schedule
+systemctl --user list-timers knowledge-bot-backup.timer
 ```
 
 ### Option B: Containerized Deployment (Docker Compose)
