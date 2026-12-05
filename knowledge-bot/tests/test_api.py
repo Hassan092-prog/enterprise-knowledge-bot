@@ -465,3 +465,51 @@ def test_security_hardening_health_me_and_history_sanitization(client):
     assert len(sanitized) < 1100
 
 
+def test_failed_task_enforces_tenant_and_owner_idor(client):
+    """Failed Celery tasks retain enqueue-time ownership in Redis/cache so other tenants/users get 403."""
+    from src.cache import record_task_owner
+    from src.models import User
+    from src.worker import celery_app
+
+    record_task_owner("task_fail_u1", tenant_id=1, user_id=1, is_global=False)
+
+    fake_failed = MagicMock()
+    fake_failed.state = "FAILURE"
+    fake_failed.ready.return_value = True
+    fake_failed.successful.return_value = False
+    fake_failed.failed.return_value = True
+    fake_failed.info = RuntimeError("internal stack detail")
+    fake_failed.result = fake_failed.info
+
+    user_b = User(id=2, username="user_b", role="user", tenant_id=1, is_platform_admin=False)
+    other_tenant_user = User(id=3, username="user_t2", role="admin", tenant_id=2, is_platform_admin=False)
+
+    orig_overrides = app.dependency_overrides.copy()
+    try:
+        with patch.object(celery_app, "AsyncResult", return_value=fake_failed):
+            app.dependency_overrides[get_current_user] = lambda: user_b
+            assert client.get("/tasks/task_fail_u1").status_code == 403
+
+            app.dependency_overrides[get_current_user] = lambda: other_tenant_user
+            assert client.get("/tasks/task_fail_u1").status_code == 403
+            # Unknown/unrecorded failed task with wiped metadata must also fail closed for non-platform-admin
+            assert client.get("/tasks/task_fail_unknown").status_code == 403
+
+            app.dependency_overrides[get_current_user] = lambda: _test_user
+            res_owner = client.get("/tasks/task_fail_u1")
+            assert res_owner.status_code == 200
+            assert res_owner.json()["status"] == "FAILURE"
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(orig_overrides)
+
+
+def test_sanitize_filename_blocks_quotes_and_control_chars():
+    """Reject quotes and control characters to prevent Content-Disposition header issues."""
+    from src.config import sanitize_filename
+
+    for bad in ['evil"; filename="x.exe', "bad\nfile.txt", "bad\rfile.txt", "tab\tname.pdf"]:
+        with pytest.raises(ValueError):
+            sanitize_filename(bad)
+
+

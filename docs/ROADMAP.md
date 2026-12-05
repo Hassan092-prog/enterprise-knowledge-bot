@@ -22,6 +22,7 @@
 | **Phase 10** | **Graph RAG & Knowledge Graph Engine** | Multi-tenant NetworkX/PostgreSQL Graph Store & Subgraph Fusion | ✅ **Completed** |
 | **Phase 11** | **Observability & Cost Governance** | OpenTelemetry spans, tenant token accounting & budget caps | ✅ **Completed** |
 | **Phase 12** | **Enterprise SSO & SAML / OAuth2** | Corporate Identity Providers (Okta / Azure AD / OIDC) | ✅ **Completed** |
+| **Phase 13** | **Native Linux Migration & Resource Optimization** | Nginx Reverse Proxy + Systemd User Units (9 GB storage reclaimed) | ✅ **Completed** |
 
 ---
 
@@ -33,7 +34,7 @@ Previously, `/upload` queued an asynchronous Celery task and immediately returne
 
 **Delivered Capabilities:**
 1. **Backend Status Endpoint (`/tasks/{task_id}`):**
-   - FastAPI route querying Celery's `AsyncResult` returning status (`PENDING`, `PROGRESS`, `SUCCESS`, `FAILURE`) and stage metadata.
+   - FastAPI route querying Celery's `AsyncResult` returning status (`PENDING`, `PROGRESS`, `SUCCESS`, `FAILED`) and stage metadata. Intermediate worker failures use the custom `FAILED` state, because the reserved Celery `FAILURE` state with custom metadata crashes the Redis result deserializer.
 2. **Worker Progress Reporting:**
    - Updated `process_document` in `src/worker.py` to record step-by-step progress states: `Parsing` $\rightarrow$ `Chunking` $\rightarrow$ `Summarizing` $\rightarrow$ `Embedding` $\rightarrow$ `Indexed`.
 3. **Frontend Ingestion Stepper:**
@@ -118,10 +119,38 @@ Enterprise organizations require single sign-on tied to corporate identity provi
    - **Admin Console (`frontend/app/admin/page.tsx`):** Dedicated "SSO & Directory Sync" tab with IdP metadata paste/upload, ACS endpoints copy tool, role mapping editor, and emergency session revocation.
 8. **Automated Verification & Diagnostics:**
    - Added Check 24 to `knowledge-bot/scripts/verify_multi_tenancy.py` (24/24 diagnostic checks passed).
-   - Dedicated unit test suite in `knowledge-bot/tests/test_sso.py` (8/8 tests passed; full test suite: 29/29 passed).
+   - Dedicated unit test suite in `knowledge-bot/tests/test_sso.py` (8/8 tests passed; full test suite: 29/29 passed (at the time of Phase 12)).
+
+---
+
+### Phase 13: Native Linux Production Migration & Resource Optimization ✅ Completed
+**Problem Statement:**  
+Running all 7 services inside Docker containers incurred heavy multi-gigabyte storage overhead (base OS image layers, build caches, and virtualized filesystems) consuming over 71% (78 GB) of host disk space. Furthermore, internal Docker bridge proxying caused latency overhead on database, ChromaDB, and MinIO storage operations.
+
+**Delivered Capabilities:**
+1. **Native Host Runtimes:**
+   - Deployed CPU-optimized PyTorch (`torch-2.15.0+cpu`) in a dedicated Python 3.12 virtualenv, eliminating 4GB+ of unnecessary CUDA dependencies.
+   - Deployed native Node.js v22 standalone build for Next.js 15 with `@tailwindcss/oxide-linux-x64-gnu`.
+   - Extracted exact-match MinIO static binary into `/home/hassan/.local/bin/minio`.
+   - Wired native Redis 7 on `127.0.0.1:6379`.
+2. **Systemd User Units (`~/.config/systemd/user/`):**
+   - Configured non-root systemd units: `knowledge-bot-backend.service`, `knowledge-bot-worker.service`, `knowledge-bot-frontend.service`, `knowledge-bot-chroma.service`, `knowledge-bot-minio.service`.
+   - Activated user lingering (`/var/lib/systemd/linger/hassan`) ensuring services start on boot and remain active across session logouts.
+3. **Nginx Reverse Proxy & SSL Integration:**
+   - Configured `/etc/nginx/sites-available/knowledge.alphalabs.nurexia.co` with Let's Encrypt TLS:
+     - `/` &rarr; `http://127.0.0.1:3000` (Next.js Standalone).
+     - `/api/` &rarr; `http://127.0.0.1:8000/` (FastAPI) with `proxy_buffering off;` and `proxy_read_timeout 86400s;` for SSE streaming.
+4. **Bug Hardening & Performance Gains:**
+   - Resolved Celery result backend exception deserializer crash (`KeyError: 'exc_type'`) by changing reserved `FAILURE` state to `FAILED`.
+   - Resolved Next.js DNS timeout stalls (`http://backend:8000`) by targeting loopback `127.0.0.1:8000`.
+   - Corrected MinIO root-owned volume permissions to UID `1000:1000`.
+   - Database latency dropped to **1.39 ms**, Redis to **0.99 ms**, ChromaDB to **3.27 ms**, and MinIO storage to **3.38 ms**.
+5. **Storage Reclaimed:**
+   - Removed project containers and images, freeing **9 GB of disk space** (disk usage dropped from 71% to 63%, leaving 42 GB free).
+   - Server safety preserved: other Docker containers (`portfolio`, `twentycrm`, `taskmanager`, `ai-validation`) were completely untouched.
 
 ---
 
 ## 🛠️ Verification & Next Steps
 
-All 12 core engineering phases have been implemented and verified with passing unit tests, end-to-end integration checks, and container builds. All future initiatives require explicit user authorization before execution.
+All 13 core engineering phases have been implemented and verified with passing unit tests (63/63 passed), multi-tenancy diagnostic checks (24/24 passed), live ingestion benchmarks (3.72s), and live LLM streaming. Security hardening passes completed since Phase 13 include SAML replay/XSW protection, OIDC CSRF/nonce fail-closed validation, task-ownership IDOR protection, Knowledge Graph rate limits and token budget enforcement, and production exception masking. All future initiatives require explicit user authorization before execution.

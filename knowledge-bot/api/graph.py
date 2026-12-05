@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
 
-from src.database import get_db
-from src.models import User
+from src.database import get_db, check_and_reset_tenant_budget
+from src.models import User, Tenant
 from api.dependencies import get_current_user
+from api.limiter import limiter, get_user_rate_limit_key
+from src.config import GRAPH_EXTRACTION_MODE
 from src.graph import get_graph_store, normalize_entity_id
 from src.graph.extractor import GraphExtractor
 from src.activity import log_activity
@@ -23,7 +25,9 @@ router = APIRouter(prefix="/graph", tags=["Knowledge Graph"])
 
 
 @router.get("/stats")
+@limiter.limit("60/minute", key_func=get_user_rate_limit_key)
 def get_graph_statistics(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -46,7 +50,9 @@ def get_graph_statistics(
 
 
 @router.get("/subgraph")
+@limiter.limit("60/minute", key_func=get_user_rate_limit_key)
 def get_subgraph(
+    request: Request,
     query: Optional[str] = Query(None, description="Search term or natural language query"),
     depth: int = Query(2, ge=1, le=4, description="Graph traversal hop depth"),
     limit: int = Query(35, ge=5, le=100, description="Max nodes to return"),
@@ -86,7 +92,9 @@ def get_subgraph(
 
 
 @router.get("/entity/{entity_id}")
+@limiter.limit("60/minute", key_func=get_user_rate_limit_key)
 def get_entity_details(
+    request: Request,
     entity_id: str,
     current_user: User = Depends(get_current_user)
 ):
@@ -114,7 +122,9 @@ def get_entity_details(
 
 
 @router.post("/rebuild")
+@limiter.limit("5/minute", key_func=get_user_rate_limit_key)
 def rebuild_tenant_graph(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -129,6 +139,20 @@ def rebuild_tenant_graph(
     tenant_id = current_user.tenant_id
     if not tenant_id:
         raise HTTPException(status_code=400, detail="Tenant context required")
+
+    if GRAPH_EXTRACTION_MODE in ("llm", "hybrid"):
+        tenant = db.query(Tenant).filter(Tenant.id == tenant_id).first()
+        if isinstance(tenant, Tenant):
+            check_and_reset_tenant_budget(tenant, db)
+            if (
+                not getattr(current_user, "is_platform_admin", False)
+                and tenant.monthly_token_budget is not None
+                and (tenant.current_month_tokens or 0) >= tenant.monthly_token_budget
+            ):
+                raise HTTPException(
+                    status_code=402,
+                    detail="Monthly token budget exceeded. Cannot perform LLM graph rebuild.",
+                )
 
     # Purge existing graph
     store.delete_tenant_graph(tenant_id)
@@ -188,7 +212,9 @@ def rebuild_tenant_graph(
 
 
 @router.delete("/clear")
+@limiter.limit("5/minute", key_func=get_user_rate_limit_key)
 def clear_tenant_graph(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):

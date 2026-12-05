@@ -181,6 +181,13 @@ def validate_config() -> None:
     # Note: Groq uses local sentence-transformers for embeddings,
     # so no OPENAI_API_KEY is required when using Groq.
 
+    if ENVIRONMENT == "production":
+        jwt_secret = os.getenv("JWT_SECRET_KEY", "").strip()
+        if not jwt_secret or jwt_secret == "super-secret-key-change-me" or len(jwt_secret) < 32:
+            errors.append(
+                "JWT_SECRET_KEY must be set to a strong secret (>= 32 chars) when ENVIRONMENT=production."
+            )
+
     if errors:
         raise EnvironmentError(
             "Configuration errors found:\n" + "\n".join(f"  - {e}" for e in errors)
@@ -213,10 +220,13 @@ from pathlib import PurePosixPath
 
 def sanitize_filename(filename: str) -> str:
     """
-    Sanitize filename against path traversal (e.g., ../../etc/passwd, ..\\..\\windows) and dangerous characters.
-    Returns only the pure basename.
+    Sanitize filename against path traversal (e.g., ../../etc/passwd, ..\\..\\windows),
+    quotes, and control characters. Returns only the pure basename.
     """
-    normalized = str(filename).replace("\\", "/").replace("\x00", "").strip()
+    raw_str = str(filename)
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch == '"' for ch in raw_str):
+        raise ValueError(f"Invalid filename: '{filename}'")
+    normalized = raw_str.replace("\\", "/").strip()
     clean = PurePosixPath(normalized).name.strip()
     if not clean or clean.startswith("."):
         raise ValueError(f"Invalid filename: '{filename}'")

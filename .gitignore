@@ -1,7 +1,11 @@
 API.txt
 .env
 .env.*
+.env.production
+.env.*.local
 !.env.example
+*.log
+knowledge-bot/chroma.log
 __pycache__/
 *.pyc
 venv/

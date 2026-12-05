@@ -98,6 +98,9 @@ class EnterpriseLimiter(Limiter):
                             cleaned_kwargs = dict(kwargs)
                             cleaned_kwargs["request"] = dummy_req
                             return await func(*args, **cleaned_kwargs)
+                    req = args[0] if first_arg_is_req else kw_req
+                    if req and isinstance(req, Request) and not hasattr(req.state, "view_rate_limit"):
+                        req.state.view_rate_limit = None
                     return await decorated_func(*args, **kwargs)
                 return async_safe_call
             else:
@@ -116,6 +119,9 @@ class EnterpriseLimiter(Limiter):
                             cleaned_kwargs = dict(kwargs)
                             cleaned_kwargs["request"] = dummy_req
                             return func(*args, **cleaned_kwargs)
+                    req = args[0] if first_arg_is_req else kw_req
+                    if req and isinstance(req, Request) and not hasattr(req.state, "view_rate_limit"):
+                        req.state.view_rate_limit = None
                     return decorated_func(*args, **kwargs)
                 return sync_safe_call
         return wrapper

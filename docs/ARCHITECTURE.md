@@ -6,7 +6,7 @@ This document provides an exhaustive architectural reference for the **Enterpris
 
 ## 1. System Topology Overview
 
-The system is deployed as a multi-tenant, microservices architecture coordinated via Docker Compose comprising 7 core services:
+The system is deployed primarily as a **Native Linux Systemd + Nginx** architecture on Ubuntu 24.04 (with optional Docker Compose support). In production, microservices communicate over secure local loopback (`127.0.0.1`), with external HTTPS traffic routed through an Nginx reverse proxy at `https://knowledge.alphalabs.nurexia.co`.
 
 ```mermaid
 graph TB
@@ -14,28 +14,32 @@ graph TB
         UserBrowser["Web Browser (Member / Admin / SuperAdmin / PlatformAdmin)"]
     end
 
-    subgraph FrontendApp ["Frontend Application"]
-        NextJS["Next.js 15 (React 19, Tailwind CSS v4)<br/>Port: 3000 (Precision Dossier UI)"]
+    subgraph NginxProxy ["Reverse Proxy Layer (Nginx TLS)"]
+        Nginx["Nginx Reverse Proxy<br/>Port 443 (HTTPS / WSS / SSE)<br/>knowledge.alphalabs.nurexia.co"]
     end
 
-    subgraph BackendAPI ["API & Application Server"]
-        FastAPI["FastAPI Application Server<br/>Port: 8000"]
-        AuthModule["Auth & Multi-Tenant RBAC Module<br/>(JWT, Bcrypt, Join-Codes)"]
+    subgraph FrontendApp ["Frontend Application (Systemd: knowledge-bot-frontend)"]
+        NextJS["Next.js 15 Standalone (Node v22, React 19)<br/>Loopback: 127.0.0.1:3000"]
+    end
+
+    subgraph BackendAPI ["API Server (Systemd: knowledge-bot-backend)"]
+        FastAPI["FastAPI / Uvicorn Server (Python 3.12)<br/>Loopback: 127.0.0.1:8000"]
+        AuthModule["Auth & Multi-Tenant RBAC Module<br/>(JWT, Bcrypt, SAML 2.0 SP, OIDC)"]
         RouterEngine["Query Router (@global, !private, CSV)"]
-        RetrieverFacade["Hybrid Retriever & Fusion Engine"]
+        RetrieverFacade["Hybrid Retriever & RRF Fusion Engine"]
         GraphEngine["Knowledge Graph Subgraph Engine"]
         TelemetryMeter["OpenTelemetry & Cost Meter"]
     end
 
-    subgraph AsyncWorker ["Asynchronous Processing"]
-        RedisQueue["Redis 7 Queue & Broker<br/>Port: 6379"]
+    subgraph AsyncWorker ["Asynchronous Processing (Systemd: knowledge-bot-worker)"]
+        RedisQueue["Native Redis 7 Broker & Cache<br/>Loopback: 127.0.0.1:6379"]
         CeleryWorker["Celery Worker Process<br/>(OCR, Chunking, Embeddings, Graph Extraction)"]
     end
 
     subgraph DataStorage ["Persistent Data Layer"]
-        PostgresDB[("PostgreSQL 15 (chatdb)<br/>Port: 5433<br/>Tenants, Users, Sessions, Graph, Usage")]
-        ChromaServer[("ChromaDB Standalone HTTP Server<br/>Port: 8001 (knowledge_base collection)")]
-        MinIOStorage[("MinIO S3 Object Storage<br/>Ports: 9010 (API) / 9011 (Console)<br/>Canonical Multi-Tenant Bucket")]
+        PostgresDB[("PostgreSQL 15 Database (chatdb)<br/>Port: 5433<br/>Tenants, Users, Sessions, Graph, SSO")]
+        ChromaServer[("ChromaDB Standalone (Systemd: knowledge-bot-chroma)<br/>Loopback: 127.0.0.1:8001")]
+        MinIOStorage[("Native MinIO S3 (Systemd: knowledge-bot-minio)<br/>Loopback: 127.0.0.1:9010 (API) / 9011 (Console)")]
     end
 
     subgraph ExternalLLMs ["External Model Providers"]
@@ -44,8 +48,10 @@ graph TB
         GroqAPI["Groq LPU (gpt-oss-120b)"]
     end
 
-    UserBrowser -->|HTTP / SSE| NextJS
-    NextJS -->|REST API / Token Streaming| FastAPI
+    UserBrowser -->|HTTPS / SSL| Nginx
+    Nginx -->|Route / to port 3000| NextJS
+    Nginx -->|Route /api/ to port 8000 (No Buffering)| FastAPI
+    NextJS -->|Client Calls via /api or direct LAN| FastAPI
     FastAPI --> AuthModule
     FastAPI --> RouterEngine
     FastAPI --> RetrieverFacade
@@ -56,7 +62,7 @@ graph TB
     CeleryWorker -->|Read Document Stream| MinIOStorage
     CeleryWorker -->|Store Vectors & Metadata| ChromaServer
     CeleryWorker -->|Persist Nodes & Edges| PostgresDB
-    FastAPI -->|Read/Write Tenants, Users, Sessions, Graph, Usage| PostgresDB
+    FastAPI -->|Read/Write Tenants, Users, Sessions, Graph, SSO| PostgresDB
     FastAPI -->|Presigned GET/PUT URLs| MinIOStorage
     RetrieverFacade -->|Dense Search (tenant_id filtered)| ChromaServer
     RetrieverFacade -->|Traverse Ego-Subgraph| GraphEngine
@@ -111,6 +117,7 @@ sequenceDiagram
     Worker->>DB: Bulk insert KnowledgeNodes and KnowledgeEdges
     Worker->>DB: Update DocumentMetadata (status: 'ready')
     Worker->>Worker: Update state: 'SUCCESS'
+    Note over Worker,API: On failure, the worker sets state 'FAILED' and DocumentMetadata status 'failed'; /tasks/{id} checks ownership via record_task_owner (fails closed with 403).
     
     UI->>API: GET /tasks/{task_id} -> {status: 'SUCCESS'}
     UI->>UI: Stepper completes -> Auto-refresh document list

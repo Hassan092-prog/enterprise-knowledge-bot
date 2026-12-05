@@ -97,6 +97,7 @@ async def upload_global_document(
 
     try:
         from src.worker import process_document
+        from src.cache import record_task_owner
         task = process_document.delay(
             str(save_path),
             current_user.id,
@@ -104,6 +105,7 @@ async def upload_global_document(
             is_global=True,
             storage_key=storage_key,
         )
+        record_task_owner(task.id, current_user.tenant_id, current_user.id, is_global=True)
 
         log_activity(
             tenant_id=current_user.tenant_id,

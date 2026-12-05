@@ -7,7 +7,7 @@ from langchain_community.agent_toolkits import create_sql_agent, SQLDatabaseTool
 from langchain_community.utilities import SQLDatabase
 
 from src.llm_factory import get_llm
-from src.config import UPLOAD_DIR, LLM_PROVIDER, sanitize_filename, get_tenant_upload_dir
+from src.config import UPLOAD_DIR, LLM_PROVIDER, ENVIRONMENT, sanitize_filename, get_tenant_upload_dir
 from src.logger import get_logger
 
 logger = get_logger(__name__)
@@ -87,6 +87,8 @@ def run_tabular_query(query: str, filename: str, tenant_id: Optional[int] = None
         df = pd.read_csv(file_path, on_bad_lines='skip', engine='python')
     except Exception as e:
         logger.error(f"Error reading {filename} as CSV: {e}")
+        if ENVIRONMENT == "production":
+            return f"Error reading {clean_name}: could not parse CSV dataset."
         return f"Error reading {filename} as CSV: {str(e)}"
 
     if df.empty:
@@ -172,6 +174,8 @@ def run_tabular_query(query: str, filename: str, tenant_id: Optional[int] = None
         return output
     except Exception as e:
         logger.error(f"Tabular query error: {e}")
+        if ENVIRONMENT == "production":
+            return "An error occurred executing the tabular query."
         return f"Error executing tabular query: {str(e)}"
     finally:
         if engine is not None:

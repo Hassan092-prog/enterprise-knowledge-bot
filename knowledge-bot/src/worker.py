@@ -137,17 +137,20 @@ def process_document(
         }
     except Exception as e:
         logger.error(f"Error ingesting {filename or file_path or storage_key}: {e}")
-        self.update_state(
-            state="FAILURE",
-            meta={
-                "stage": "FAILED",
-                "pct": 0,
-                "msg": str(e),
-                "tenant_id": tenant_id,
-                "user_id": user_id,
-                "is_global": is_global,
-            }
-        )
+        try:
+            self.update_state(
+                state="FAILED",
+                meta={
+                    "stage": "FAILED",
+                    "pct": 0,
+                    "msg": str(e),
+                    "tenant_id": tenant_id,
+                    "user_id": user_id,
+                    "is_global": is_global,
+                }
+            )
+        except Exception:
+            pass
         raise e
     finally:
         if input_source is not None and hasattr(input_source, "close"):

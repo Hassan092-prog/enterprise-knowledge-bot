@@ -91,7 +91,11 @@ def register(request: Request, user_data: UserCreate, db: Session = Depends(get_
         if user_data.company_name and user_data.company_name.strip():
             company_clean = user_data.company_name.strip()
             slug = slugify(company_clean)
-            tenant = db.query(Tenant).filter(Tenant.slug == slug).first()
+            if not slug:
+                raise HTTPException(status_code=400, detail="Organization name must contain alphanumeric characters.")
+            tenant = db.query(Tenant).filter(
+                (Tenant.slug == slug) | (func.lower(Tenant.name) == company_clean.lower())
+            ).first()
             if tenant is None:
                 tenant = Tenant(
                     name=company_clean,
@@ -117,6 +121,18 @@ def register(request: Request, user_data: UserCreate, db: Session = Depends(get_
             tenant = db.query(Tenant).filter(Tenant.id == 1).first() or db.query(Tenant).first()
             if tenant and tenant.status == "suspended":
                 raise HTTPException(status_code=403, detail="Default organization is suspended.")
+
+        if tenant and assigned_role != "superadmin":
+            sso_cfg = db.query(TenantSSOConfig).filter(
+                TenantSSOConfig.tenant_id == tenant.id,
+                TenantSSOConfig.is_enabled == True,
+                TenantSSOConfig.enforce_sso == True,
+            ).first()
+            if sso_cfg:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Single Sign-On (SSO) is enforced for this organization. Please sign in via your corporate Identity Provider.",
+                )
 
         hashed_password = get_password_hash(user_data.password)
         new_user = User(
@@ -514,7 +530,11 @@ def oauth_callback(request: Request, provider: str, request_body: OAuthCallbackR
         if request_body.company_name and request_body.company_name.strip():
             company_clean = request_body.company_name.strip()
             slug = slugify(company_clean)
-            tenant = db.query(Tenant).filter(Tenant.slug == slug).first()
+            if not slug:
+                raise HTTPException(status_code=400, detail="Organization name must contain alphanumeric characters.")
+            tenant = db.query(Tenant).filter(
+                (Tenant.slug == slug) | (func.lower(Tenant.name) == company_clean.lower())
+            ).first()
             if tenant is None:
                 auto_domain = (
                     email_domain

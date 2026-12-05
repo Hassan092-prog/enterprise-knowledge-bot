@@ -1110,4 +1110,78 @@ def test_oidc_nonce_generation_and_callback_verification():
     assert "nonce verification failed" in cb_res.json()["detail"]
 
 
+def test_register_blocked_when_enforce_sso_enabled_and_rejects_empty_slug():
+    """Password registration cannot bypass TenantSSOConfig.enforce_sso or create empty slugs."""
+    with TestingSessionLocal() as db:
+        t2 = Tenant(id=2, name="SSO Locked Corp", slug="sso-locked-corp", join_code="ORG-LOCKED", status="active")
+        db.add(t2)
+        db.add(TenantSSOConfig(
+            tenant_id=2,
+            idp_type="saml",
+            is_enabled=True,
+            enforce_sso=True,
+            idp_entity_id="https://idp.locked.com/metadata",
+            idp_sso_url="https://idp.locked.com/sso",
+            allowed_domains="locked.com",
+        ))
+        db.commit()
+
+    res_bypass = client.post(
+        "/auth/register",
+        json={
+            "username": "sneaky_user",
+            "password": "Password123!",
+            "company_name": "SSO Locked Corp",
+            "join_code": "ORG-LOCKED",
+        },
+    )
+    assert res_bypass.status_code == 403
+    assert "Single Sign-On (SSO) is enforced" in res_bypass.json()["detail"]
+
+    res_empty_slug = client.post(
+        "/auth/register",
+        json={"username": "punct_user", "password": "Password123!", "company_name": "!!!"},
+    )
+    assert res_empty_slug.status_code == 400
+
+
+def test_oidc_callback_fails_closed_when_cached_nonce_missing():
+    """OIDC callback must reject even when state exists if cached nonce was evicted/missing."""
+    import api.sso as sso_mod
+
+    with TestingSessionLocal() as db:
+        cfg = db.query(TenantSSOConfig).filter(TenantSSOConfig.tenant_id == 1).first()
+        cfg.idp_type = "oidc"
+        cfg.oidc_issuer_url = "https://idp.acme.com"
+        cfg.oidc_client_id = "oidc_cid"
+        cfg.oidc_client_secret = "oidc_csec"
+        db.commit()
+
+    fake_state = "oidc_1_no_nonce_state"
+    with sso_mod._oidc_state_lock:
+        sso_mod._memory_oidc_states[fake_state] = 1
+        sso_mod._memory_oidc_nonces.pop(fake_state, None)
+
+    profile = SSOUserProfile(
+        email="alice@acme.com",
+        name="Alice",
+        oauth_id="sub-1",
+        provider="oidc",
+        nonce="some_nonce",
+    )
+    with patch("api.sso.exchange_oidc_code", return_value=profile), \
+         patch("src.sso.revocation.get_redis_client", return_value=None):
+        res = client.post(
+            "/auth/sso/oidc/callback",
+            json={
+                "code": "code_123",
+                "redirect_uri": "http://localhost:3000/auth/callback",
+                "tenant_id": 1,
+                "state": fake_state,
+            },
+        )
+    assert res.status_code == 400
+    assert "nonce verification failed" in res.json()["detail"]
+
+
 

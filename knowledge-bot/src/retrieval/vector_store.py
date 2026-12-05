@@ -383,8 +383,9 @@ class VectorStore:
         scored_docs = []
         for score, doc in zip(scores, docs):
             if score > 0:
-                is_global = doc.metadata.get("is_global") == 1
-                if user_id is not None and doc.metadata.get("user_id") != user_id and not is_global:
+                is_global = doc.metadata.get("is_global") in (1, True, "1", "true")
+                owner_id = doc.metadata.get("user_id")
+                if user_id is not None and (owner_id != user_id and str(owner_id) != str(user_id)) and not is_global:
                     continue
                 if source_filter and doc.metadata.get("source") != source_filter:
                     continue

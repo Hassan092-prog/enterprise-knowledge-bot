@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from api.limiter import limiter
+from api.limiter import limiter, get_user_rate_limit_key
 
 from src.retrieval.retriever import Retriever
 from src.retrieval.router import route_query
@@ -382,6 +382,7 @@ async def upload_document(
 
     try:
         from src.worker import process_document
+        from src.cache import record_task_owner
         task = process_document.delay(
             str(save_path),
             current_user.id,
@@ -389,6 +390,7 @@ async def upload_document(
             is_global=False,
             storage_key=storage_key
         )
+        record_task_owner(task.id, current_user.tenant_id, current_user.id, is_global=False)
 
         log_activity(
             tenant_id=current_user.tenant_id,
@@ -414,22 +416,26 @@ async def upload_document(
         raise HTTPException(status_code=500, detail="Failed to queue document for processing.")
 
 @app.get("/tasks/{task_id}")
-@limiter.limit("120/minute")
+@limiter.limit("120/minute", key_func=get_user_rate_limit_key)
 def get_task_status(
     request: Request,
     task_id: str,
     current_user: User = Depends(get_current_user)
 ):
     from src.worker import celery_app
+    from src.cache import get_task_owner
     res = celery_app.AsyncResult(task_id)
 
-    # Multi-tenant & user-personal IDOR boundary check
+    # Multi-tenant & user-personal IDOR boundary check (uses enqueue-time Redis record + task meta fallback)
+    owner = get_task_owner(task_id) or {}
     meta_dict = res.info if isinstance(res.info, dict) else (res.result if isinstance(res.result, dict) else {})
-    task_tenant_id = meta_dict.get("tenant_id")
-    task_user_id = meta_dict.get("user_id")
-    task_is_global = bool(meta_dict.get("is_global", False))
+    task_tenant_id = owner.get("tenant_id") if owner.get("tenant_id") is not None else meta_dict.get("tenant_id")
+    task_user_id = owner.get("user_id") if owner.get("user_id") is not None else meta_dict.get("user_id")
+    task_is_global = bool(owner.get("is_global") if "is_global" in owner else meta_dict.get("is_global", False))
 
     if not getattr(current_user, "is_platform_admin", False):
+        if task_tenant_id is None and res.failed():
+            raise HTTPException(status_code=403, detail="Forbidden: You do not have permission to inspect this background task.")
         if task_tenant_id is not None and task_tenant_id != current_user.tenant_id:
             raise HTTPException(status_code=403, detail="Forbidden: You do not have permission to inspect this background task.")
         if task_user_id is not None:
@@ -440,7 +446,7 @@ def get_task_status(
 
     hidden_keys = ("tenant_id", "user_id", "is_global")
     progress = {}
-    if res.state == "PROGRESS" and isinstance(res.info, dict):
+    if res.state in ("PROGRESS", "FAILED") and isinstance(res.info, dict):
         progress = {k: v for k, v in res.info.items() if k not in hidden_keys}
     elif res.ready() and res.successful():
         progress = {"stage": "COMPLETED", "pct": 100, "msg": "Document indexed successfully"}
@@ -448,7 +454,10 @@ def get_task_status(
         if ENVIRONMENT == "production":
             err_msg = "Document processing failed."
         else:
-            err_msg = res.info["msg"] if (isinstance(res.info, dict) and "msg" in res.info) else str(res.result)
+            try:
+                err_msg = res.info["msg"] if (isinstance(res.info, dict) and "msg" in res.info) else str(res.result)
+            except Exception:
+                err_msg = "Document processing failed."
         progress = {"stage": "FAILED", "pct": 0, "msg": err_msg}
 
     result_data = None
@@ -839,7 +848,12 @@ def query_bot(
                 )
                 yield response
             except Exception as e:
-                response = f"\n\n[Error executing tabular query: {str(e)}]"
+                api_logger.error("Stream error in /query generate_tabular(): %s", e, exc_info=True)
+                response = (
+                    "\n\n[An error occurred executing the tabular query.]"
+                    if ENVIRONMENT == "production"
+                    else f"\n\n[Error executing tabular query: {str(e)}]"
+                )
                 yield response
 
             # Tabular source citation metadata

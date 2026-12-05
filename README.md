@@ -63,7 +63,7 @@ In enterprise environments, corporate intelligence is distributed across unstruc
                                                   ▼
                                   ┌───────────────────────────────┐
                                   │      FastAPI Backend API      │
-                                  │     Port: 8000 (Python 3.11)  │
+                                  │     Port: 8000 (Python 3.12.3)│
                                   └───┬───────────┬───────────┬───┘
                                       │           │           │
                      ┌────────────────┘           │           └────────────────┐
@@ -91,15 +91,17 @@ In enterprise environments, corporate intelligence is distributed across unstruc
 
 ## 🛠️ Tech Stack & Service Matrix
 
-| Service | Container Name | Port | Description |
-|---|---|---|---|
-| **Frontend** | `knowledge-bot-frontend` | `3000` | Next.js 15, React 19, Tailwind CSS v4, SSE Streaming |
-| **Backend API** | `knowledge-bot-backend` | `8000` | FastAPI, Pydantic, SQLAlchemy, LangChain, OpenTelemetry |
-| **Worker** | `knowledge-bot-worker` | Internal | Celery worker executing OCR, chunking, embedding, and KG extraction |
-| **Queue** | `knowledge-bot-redis` | `6379` | Redis 7 broker and task result backend |
-| **Vector DB** | `knowledge-bot-chromadb` | `8001` | Standalone ChromaDB HTTP server (v0.5.20) |
-| **Database** | `knowledge-bot-db` | `5433` | PostgreSQL 15 (tenants, users, sessions, knowledge graph, usage) |
-| **Object Storage**| `knowledge-bot-minio` | `9010` (API) / `9011` (Console) | MinIO S3-compatible cloud object store |
+The project supports both **Native Host Linux (Systemd + Nginx)** for minimal resource overhead, and **Docker Compose** for containerized environments.
+
+| Service | Runtime / Binary | Systemd Unit | Native Loopback Port | Nginx Public Route |
+|---|---|---|---|---|
+| **Frontend** | Node.js v22 (Next.js Standalone) | `knowledge-bot-frontend` | `127.0.0.1:3000` | `https://knowledge.alphalabs.nurexia.co/` |
+| **Backend API** | Python 3.12 (Uvicorn / FastAPI) | `knowledge-bot-backend` | `127.0.0.1:8000` | `https://knowledge.alphalabs.nurexia.co/api/` |
+| **Worker** | Celery 5.3 + Python 3.12 | `knowledge-bot-worker` | Background Process | N/A |
+| **Task Queue** | Native Redis 7 | Managed by Host | `127.0.0.1:6379` | Internal Only |
+| **Vector DB** | ChromaDB Server v0.5.20 | `knowledge-bot-chroma` | `127.0.0.1:8001` | Internal Only |
+| **Database** | PostgreSQL 15 (`chatdb`) | Docker / Host | `127.0.0.1:5433` | Internal Only |
+| **Object Storage**| Native MinIO S3 Server | `knowledge-bot-minio` | `127.0.0.1:9010` (API) / `9011` (Console) | Internal Only |
 
 ---
 
@@ -148,10 +150,12 @@ In enterprise environments, corporate intelligence is distributed across unstruc
 │   ├── scripts/
 │   │   ├── healthcheck.py          # Container health check probe
 │   │   ├── migrate_local_to_s3.py  # Local disk to MinIO S3 object migration tool
-│   │   └── verify_multi_tenancy.py # Comprehensive 23-check multi-tenancy diagnostic suite
+│   │   ├── test_live_ingest_query.py # Live end-to-end upload, Celery indexing & SSE query check
+│   │   └── verify_multi_tenancy.py # Comprehensive 24-check multi-tenancy diagnostic suite
 │   ├── tests/                      # Unit, API, and Knowledge Graph test suites
 │   ├── Dockerfile                  # Backend & Worker container build
 │   └── requirements.txt
+├── scripts/                        # Native Linux Systemd unit installer & runtime stack probe
 └── test_data/                      # Curated test files (TXT, CSV) for verification
 ```
 
@@ -159,35 +163,48 @@ In enterprise environments, corporate intelligence is distributed across unstruc
 
 ## 📦 Setup & Deployment
 
-The entire system is orchestrated via Docker Compose.
+### Option A: Native Linux Deployment (Production Default)
 
-### 1. Configure Environment Variables
-Copy the example configuration to `.env` in `knowledge-bot/`:
+The production environment runs natively on Ubuntu 24.04 via Systemd user units (`~/.config/systemd/user/`) backed by systemd user lingering (`/var/lib/systemd/linger/hassan`) and Nginx TLS reverse proxy.
+
+#### 1. Managing Services
 ```bash
-cp knowledge-bot/.env.example knowledge-bot/.env
+# Check status of all native services
+systemctl --user status knowledge-bot-backend knowledge-bot-worker knowledge-bot-frontend knowledge-bot-chroma knowledge-bot-minio
+
+# Restart all services
+systemctl --user restart knowledge-bot-chroma knowledge-bot-minio knowledge-bot-backend knowledge-bot-worker knowledge-bot-frontend
+
+# View live backend or worker logs
+journalctl --user -u knowledge-bot-backend -f
+journalctl --user -u knowledge-bot-worker -f
 ```
 
-Configure your LLM provider and credentials in `knowledge-bot/.env`:
-```env
-LLM_PROVIDER=openai
-OPENAI_API_KEY=your_openai_api_key_here
+#### 2. Running Diagnostic Tests
+```bash
+# Run multi-tenancy verification suite (24/24 checks)
+cd knowledge-bot
+DATABASE_URL=postgresql://postgres:password@127.0.0.1:5433/chatdb ./venv/bin/python scripts/verify_multi_tenancy.py
+
+# Run complete pytest suite (63 tests)
+DATABASE_URL=postgresql://postgres:password@127.0.0.1:5433/chatdb ./venv/bin/python -m pytest tests/ -v
+
+# Run live end-to-end ingestion and query pipeline verification
+DATABASE_URL=postgresql://postgres:password@127.0.0.1:5433/chatdb ./venv/bin/python scripts/test_live_ingest_query.py
 ```
 
-### 2. Build and Run Containers
+### Option B: Containerized Deployment (Docker Compose)
+
 ```bash
 docker compose up --build -d
-```
-
-Verify that all 7 services are healthy:
-```bash
 docker compose ps
 ```
 
-### 3. Access the Application
-- **Web Application UI:** [http://localhost:3000](http://localhost:3000)
-- **FastAPI Interactive Docs (Swagger):** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **ChromaDB API Heartbeat:** [http://localhost:8001/api/v1/heartbeat](http://localhost:8001/api/v1/heartbeat)
-- **MinIO Storage Console:** [http://localhost:9011](http://localhost:9011)
+### Access Points
+- **Web Application UI:** [https://knowledge.alphalabs.nurexia.co](https://knowledge.alphalabs.nurexia.co) *(or http://127.0.0.1:3000)*
+- **FastAPI Readiness Probe:** [https://knowledge.alphalabs.nurexia.co/api/ready](https://knowledge.alphalabs.nurexia.co/api/ready) *(or http://127.0.0.1:8000/ready)*
+- **ChromaDB API Heartbeat:** [http://127.0.0.1:8001/api/v1/heartbeat](http://127.0.0.1:8001/api/v1/heartbeat)
+- **MinIO Storage Console:** [http://127.0.0.1:9011](http://127.0.0.1:9011)
 
 ---
 
@@ -206,7 +223,8 @@ docker compose ps
 | **Phase 9: Distributed S3 Storage** | ✅ **Completed** | Decoupled cloud document storage & presigned URLs |
 | **Phase 10: Graph RAG Engine** | ✅ **Completed** | Multi-tenant NetworkX/PostgreSQL Graph Store & Subgraph Fusion |
 | **Phase 11: Observability & Cost** | ✅ **Completed** | OpenTelemetry spans, tenant token accounting & budget caps |
-| **Phase 12: Enterprise SSO & SAML** | 🟡 **Next Up** | Corporate Identity Providers (Okta / Azure AD / OIDC) |
+| **Phase 12: Enterprise SSO & SAML** | ✅ **Completed** | SAML 2.0 SP engine, XML DSig signatures, OIDC, Redis revocation |
+| **Phase 13: Native Linux Migration** | ✅ **Completed** | Nginx reverse proxy + Systemd user units (9 GB disk freed) |
 
 ---
 

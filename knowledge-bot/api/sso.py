@@ -538,7 +538,7 @@ def oidc_callback(
     if not expected_nonce:
         expected_nonce = mem_nonce
 
-    if expected_nonce and getattr(profile, "nonce", None) != expected_nonce:
+    if not expected_nonce or getattr(profile, "nonce", None) != expected_nonce:
         logger.warning(f"OIDC nonce mismatch or missing for tenant #{payload.tenant_id}: token replay or mix-up attack suspected.")
         raise HTTPException(status_code=400, detail="OIDC nonce verification failed: possible token replay or mix-up attack.")
 
