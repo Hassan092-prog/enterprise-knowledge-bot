@@ -1,0 +1,42 @@
+# Dependabot version updates. Alerts and security updates are switched on in
+# GitHub repo Settings -> Code security.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: {interval: weekly, day: monday}
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /knowledge-bot
+    schedule: {interval: weekly, day: monday}
+    open-pull-requests-limit: 5
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
+
+  # Base images: python:3.12-slim (backend), node:22-slim/alpine (frontend).
+  # Stay on the agreed major lines (and on Python 3.12); patches come through.
+  - package-ecosystem: docker
+    directories: [/knowledge-bot, /frontend]
+    schedule: {interval: weekly, day: monday}
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+      - dependency-name: python
+        update-types: [version-update:semver-minor]
+
+  # Service images in docker-compose.yml (postgres, redis, chromadb).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: {interval: weekly, day: monday}
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
