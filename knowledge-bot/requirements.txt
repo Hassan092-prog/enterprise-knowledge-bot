@@ -17,7 +17,7 @@ langchain-groq==0.2.1
 langchain-experimental==0.3.3
 
 # ── Vector database ───────────────────────────────────────────────────────
-chromadb==0.5.20
+chromadb==1.5.9
 
 # ── Document parsers ──────────────────────────────────────────────────────
 pypdf==5.1.0             # PDF parsing
