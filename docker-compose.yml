@@ -93,7 +93,7 @@ services:
 
   chromadb:
     <<: *hardening
-    image: chromadb/chroma:0.5.20         # must match chromadb==0.5.20 in requirements.txt
+    image: chromadb/chroma:0.6.3         # must match chromadb==0.5.20 in requirements.txt
     user: "1000:1000"
     environment:
       IS_PERSISTENT: "TRUE"
