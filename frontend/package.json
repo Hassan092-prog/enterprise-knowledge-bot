@@ -11,9 +11,9 @@
   "dependencies": {
     "@tailwindcss/oxide-linux-x64-gnu": "^4.3.5",
     "next": "15.5.29",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-hot-toast": "^2.6.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-hot-toast": "^2.6.1",
     "react-markdown": "^9.0.1",
     "react-syntax-highlighter": "^15.6.6",
     "remark-gfm": "^4.0.0"
@@ -25,7 +25,7 @@
     "@types/react-dom": "^19",
     "@types/react-syntax-highlighter": "^15.5.13",
     "eslint": "^9",
-    "eslint-config-next": "16.2.10",
+    "eslint-config-next": "16.5.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   },
