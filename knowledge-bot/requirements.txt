@@ -1,4 +1,4 @@
-# requirements.txt — Project dependencies
+# requirements.txt — Runtime dependencies (what goes into the Docker image)
 #
 # WHY PIN VERSIONS?
 #   Without pinning (e.g. just "langchain"), pip might install a newer
@@ -7,61 +7,62 @@
 #
 # Install with:
 #   pip install -r requirements.txt
+# Development / evaluation tools (tests, Streamlit UI, RAGAS) are in
+# requirements-dev.txt and are NOT installed in the image.
+#
+# torch is installed by the Dockerfile from the CPU-only index (torch==2.15.0).
+# Last full resolve + pip-audit: 2026-12-08, 0 known vulnerabilities.
 
-# ── Core RAG framework ────────────────────────────────────────────────────
-langchain==0.3.7
-langchain-community==0.3.7
-langchain-openai==0.2.9
-langchain-mistralai==0.2.3
-langchain-groq==0.2.1
-langchain-experimental==0.3.3
+# ── Core RAG framework (LangChain 1.x) ────────────────────────────────────
+langchain-core==1.9.2
+langchain-community==0.4.2      # SQL agent toolkit (pulls in langchain-classic)
+langchain-openai==1.8.8
+langchain-mistralai==1.2.0
+langchain-groq==1.2.1
+langchain-text-splitters==1.2.0
 
-# ── Vector database ───────────────────────────────────────────────────────
-chromadb==0.5.20
+# ── Vector database (HTTP client only; must match the chromadb server image) ─
+chromadb-client==0.5.20
 
 # ── Document parsers ──────────────────────────────────────────────────────
-pypdf==5.1.0             # PDF parsing
+pypdf==7.3.0             # PDF parsing
 python-docx==1.1.2       # DOCX parsing
 pandas==2.2.3            # CSV parsing
 pytesseract==0.3.13      # OCR for scanned PDFs
 pdf2image==1.17.0        # PDF to image for OCR
-
-# ── UI ────────────────────────────────────────────────────────────────────
-streamlit==1.40.2
+pillow==13.0.0           # image handling for OCR (pdf2image)
 
 # ── Backend API ───────────────────────────────────────────────────────────
-fastapi==0.115.6
+fastapi==0.165.2
 uvicorn==0.34.0
-python-multipart==0.0.20
-sqlalchemy==2.0.35          # <2.0.36 required by langchain-community 0.3.7
+python-multipart==0.0.34
+sqlalchemy==2.0.35
 psycopg2-binary==2.9.10
-PyJWT==2.8.0
-cryptography==43.0.3
+PyJWT==2.15.1
+cryptography==51.0.1
 passlib==1.7.4
 bcrypt==4.1.2
 
 # ── Environment & config ──────────────────────────────────────────────────
-python-dotenv==1.0.1
+python-dotenv==1.2.4
 
 # ── LLM providers ─────────────────────────────────────────────────────────
-openai==1.55.3
-mistralai==1.2.5
+openai==3.66.0
+mistralai==3.11.0
 
 # ── Utilities ─────────────────────────────────────────────────────────────
-tiktoken==0.8.0          # Token counting (same tokeniser OpenAI uses)
+tiktoken==0.14.0         # Token counting (same tokeniser OpenAI uses)
 tqdm==4.67.1             # Progress bars during long ingestion jobs
 
-# ── Testing ───────────────────────────────────────────────────────────────
-pytest==8.3.4
-pytest-mock==3.14.0
-
-# ── Reranking & Caching ───────────────────────────────────────────────────
-sentence-transformers==3.3.1
+# ── Embeddings & reranking (local models) ─────────────────────────────────
+sentence-transformers==6.3.0
+transformers==5.27.0
+huggingface-hub==2.6.0
 cachetools==5.5.0
 
 # ── Hybrid Search (BM25) ──────────────────────────────────────────────────
 rank_bm25==0.2.2
-nltk==3.9.1
+nltk==3.10.4
 
 # ── Background Tasks (Celery & Redis) ─────────────────────────────────────
 celery[redis]==5.4.0
@@ -72,12 +73,14 @@ redis==5.0.3
 slowapi==0.1.9
 limits==3.12.0
 
-# ── Distributed Object Storage (S3 & MinIO) ──────────────────────────────
+# ── Object Storage (S3 provider; unused while STORAGE_BACKEND=local) ──────
 boto3==1.35.71
 
-# ── Observability, Telemetry & Quality Evaluation ─────────────────────────
+# ── Observability ─────────────────────────────────────────────────────────
 langfuse==2.36.1
-ragas==0.1.14
-pyarrow==17.0.0
-datasets==2.21.0
-huggingface-hub==0.36.2
+langsmith==0.16.9
+
+# ── Security floors for transitive dependencies ───────────────────────────
+filelock>=4.3.0
+fsspec>=2026.6.0
+setuptools>=84.1.0

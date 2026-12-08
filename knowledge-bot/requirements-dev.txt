@@ -1,0 +1,17 @@
+# requirements-dev.txt — Development, testing and evaluation tools.
+# Not installed in the Docker image. Install locally with:
+#   pip install -r requirements-dev.txt
+# Known, accepted: diskcache 5.6.3 (via ragas) has PYSEC-2026-2447 with no fix yet.
+-r requirements.txt
+
+# ── Testing ───────────────────────────────────────────────────────────────
+pytest==9.1.1
+pytest-mock==3.17.0
+
+# ── Legacy Streamlit UI (app.py) ──────────────────────────────────────────
+streamlit==1.68.0
+
+# ── RAG quality evaluation ────────────────────────────────────────────────
+ragas==0.4.4
+datasets==5.2.0
+pyarrow==26.0.1

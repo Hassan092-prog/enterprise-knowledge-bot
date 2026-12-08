@@ -46,6 +46,8 @@ PY
 RUN HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python -c "from sentence_transformers import CrossEncoder, SentenceTransformer; \
 CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2'); SentenceTransformer('all-MiniLM-L6-v2'); print('offline model load OK')" \
  && python -c "import tiktoken; [tiktoken.get_encoding(e) for e in ('cl100k_base','o200k_base')]"
+# No package installer in the runtime venv (it is never needed there).
+RUN pip uninstall -y pip
 
 # ---------- runtime ----------
 FROM python:3.12-slim AS runtime
