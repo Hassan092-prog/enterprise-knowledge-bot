@@ -68,7 +68,7 @@ import re
 import math
 
 from langchain_core.documents import Document
-from sentence_transformers import CrossEncoder
+from src.retrieval.onnx_models import OnnxCrossEncoder
 
 from src.ingestion.chunker import chunk_documents, get_chunk_stats
 from src.ingestion.document_loader import load_document
@@ -143,7 +143,7 @@ class Retriever:
         """
         self._store = VectorStore()
         logger.info("Loading CrossEncoder model...")
-        self._reranker = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
+        self._reranker = OnnxCrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
         logger.info("Retriever ready — %d chunks indexed", self._store.get_stats()["total_chunks"])
 
     # ──────────────────────────────────────────────────────────────────

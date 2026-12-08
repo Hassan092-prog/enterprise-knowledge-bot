@@ -73,10 +73,10 @@ class VectorStore:
             self._embeddings = None
             self._local_embedder = None
         elif LLM_PROVIDER == "groq":
-            from sentence_transformers import SentenceTransformer
+            from src.retrieval.onnx_models import OnnxSentenceEmbedder
             self._mistral_client = None
             self._embeddings = None
-            self._local_embedder = SentenceTransformer(EMBEDDING_MODEL)
+            self._local_embedder = OnnxSentenceEmbedder(EMBEDDING_MODEL)
             logger.info("Loaded local embedding model: %s", EMBEDDING_MODEL)
         else:
             from langchain_openai import OpenAIEmbeddings
