@@ -67,7 +67,7 @@ nltk==3.10.4
 # ── Background Tasks (Celery & Redis) ─────────────────────────────────────
 celery[redis]==5.4.0
 kombu>=5.3.4,<5.5.0
-redis==5.0.3
+redis==8.2.0
 
 # ── Rate Limiting (slowapi & Redis) ───────────────────────────────────────
 slowapi==0.1.9
