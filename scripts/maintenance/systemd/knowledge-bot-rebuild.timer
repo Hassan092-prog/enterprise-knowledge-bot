@@ -1,0 +1,14 @@
+[Unit]
+Description=Monthly rebuild + audit for Enterprise Knowledge Bot
+
+[Timer]
+# First Sunday of each month, 14:00 India time (= 08:30 UTC; the server runs on UTC).
+# Clear of the nightly backups (03:15-03:50 UTC and 21:30 UTC), docker-cleanup (04:00 UTC),
+# the unattended-upgrade reboot window (05:30 UTC) and apt (06:00-07:00 UTC).
+OnCalendar=Sun *-*-01..07 14:00:00 Asia/Kolkata
+Persistent=true
+RandomizedDelaySec=600
+Unit=knowledge-bot-rebuild.service
+
+[Install]
+WantedBy=timers.target

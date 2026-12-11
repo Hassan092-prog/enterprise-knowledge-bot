@@ -1,0 +1,10 @@
+[Unit]
+Description=Enterprise Knowledge Bot monthly rebuild + audit (Docker images)
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/hassan/Documents/Hassan/coding_projects/enterprise-knowledge-bot
+ExecStart=/home/hassan/Documents/Hassan/coding_projects/enterprise-knowledge-bot/scripts/maintenance/kb_monthly_rebuild.sh
+TimeoutStartSec=3h
+Nice=10
