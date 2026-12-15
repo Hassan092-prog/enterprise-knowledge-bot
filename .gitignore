@@ -18,3 +18,5 @@ knowledge-bot/db_data/
 knowledge-bot/minio_data/
 files/
 .agents/
+# Personal interview notes (kept local, not committed)
+interview-prep/
