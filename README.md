@@ -1,8 +1,8 @@
 # Enterprise RAG Knowledge Bot
 <p align="center">
-  <a href="[YOUTUBE_LINK](https://www.youtube.com/watch?v=LDuIAeNBLmY)"><img src="docs/demo.gif" alt="Enterprise Knowledge Bot demo: document ingestion, cited answers, source inspector and exact CSV answer" width="800"></a>
+  <a href="https://www.youtube.com/watch?v=LDuIAeNBLmY"><img src="docs/demo.gif" alt="Enterprise Knowledge Bot demo: document ingestion, cited answers, source inspector and exact CSV answer" width="800"></a>
 </p>
-<p align="center"><b>▶ Full demo video: <a href="[YOUTUBE_LINK](https://www.youtube.com/watch?v=LDuIAeNBLmY)">YOUTUBE_LINK</a></b></p>
+<p align="center"><b>▶ Full demo video: <a href="https://www.youtube.com/watch?v=LDuIAeNBLmY">YOUTUBE_LINK</a></b></p>
 A production-grade, multi-tenant RAG (Retrieval-Augmented Generation) and Knowledge Graph platform designed for secure enterprise document search, question answering, tabular data analytics, and multi-hop relationship reasoning.
 
 Built with **Next.js 15**, **FastAPI**, **PostgreSQL 15**, **Standalone ChromaDB**, **MinIO S3 Object Storage**, **Redis 7**, **Celery**, and **NetworkX**, it provides strict corporate tenant isolation, organization-level global document governance, hybrid vector + sparse + graph retrieval with neural cross-encoder re-ranking, and real-time ingestion transparency.
