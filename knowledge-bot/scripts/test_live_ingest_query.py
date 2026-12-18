@@ -1,17 +1,18 @@
-import os
+"""End-to-end check against a running stack: upload -> Celery indexing -> streamed query -> cleanup.
+
+Run inside the backend container, which already has the right environment:
+    docker compose exec backend python scripts/test_live_ingest_query.py
+It uploads a small test document as 'admin', spends LLM tokens on one question,
+then deletes the document and the chat session again.
+"""
 import sys
 import time
 import requests
 from pathlib import Path
-from dotenv import load_dotenv
 
 # Add project root to sys.path
 _project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_project_root))
-
-# Load .env.production when running against native systemd services so JWT_SECRET_KEY matches
-if (_project_root / ".env.production").exists():
-    load_dotenv(_project_root / ".env.production", override=True)
 
 from src.database import SessionLocal
 from src.models import User
@@ -21,7 +22,7 @@ BASE_URL = "http://127.0.0.1:8000"
 
 def main():
     print("=" * 60)
-    print("LIVE PIPELINE VERIFICATION ON NATIVE SYSTEMD STACK")
+    print("LIVE PIPELINE VERIFICATION ON THE DOCKER COMPOSE STACK")
     print("=" * 60)
 
     # 1. Get Admin User and Mint JWT
@@ -45,11 +46,11 @@ def main():
         print(f"      • {comp}: {details.get('status')} (latency: {details.get('latency_ms', 'N/A')}ms)")
 
     # 3. Test File Upload & Celery Ingestion
-    test_filename = "test_native_pipeline.txt"
+    test_filename = "test_live_pipeline.txt"
     test_content = (
-        "AlphaLabs Knowledge Base Native Migration Verification.\n"
-        "The project has migrated from Docker to native Ubuntu Systemd services.\n"
-        "Storage is managed by local MinIO S3 and embeddings by local ChromaDB.\n"
+        "AlphaLabs Knowledge Base Live Pipeline Verification.\n"
+        "The project runs as a Docker Compose stack on the hphome server.\n"
+        "Uploaded files are kept in local storage and embeddings in ChromaDB.\n"
         "Celery background workers process documents asynchronously with high throughput."
     )
     
@@ -88,7 +89,7 @@ def main():
     print(f"  ✅ Document indexed in {total_ingest_time}s without lag or crash!")
 
     # 5. Create Session & Query Bot
-    print("\n[Step 5] Testing Chat Query with SSE stream...")
+    print("\n[Step 5] Testing Chat Query with streamed response...")
     session_id = None
     try:
         session_resp = requests.post(f"{BASE_URL}/sessions", headers=headers, timeout=5)
@@ -96,7 +97,7 @@ def main():
         session_id = session_resp.json()["id"]
 
         query_payload = {
-            "query": "Where has the project migrated to?",
+            "query": "How does the project run on the hphome server?",
             "session_id": session_id
         }
         t_query_start = time.perf_counter()
@@ -109,7 +110,7 @@ def main():
                 streamed_text += chunk.decode("utf-8", errors="replace")
 
         query_latency = round(time.perf_counter() - t_query_start, 2)
-        print(f"  └── SSE Response received in {query_latency}s:")
+        print(f"  └── Streamed response received in {query_latency}s:")
         print(f"      \"{streamed_text[:200]}...\"")
         assert len(streamed_text) > 0, "Empty response from bot!"
     finally:

@@ -4,7 +4,7 @@
  * Automatically resolves the correct backend API endpoint across environments:
  * 1. HTTPS / Domain access (e.g., https://knowledge.alphalabs.nurexia.co)
  *    -> Routes via Nginx reverse proxy at `${origin}/api` (zero Mixed Content errors)
- * 2. Local LAN direct access (e.g., http://192.168.1.92:3000)
+ * 2. Local LAN direct access (e.g., http://<server-ip>:3000)
  *    -> Routes directly to backend on port 8000
  * 3. Localhost developer environment (http://localhost:3000)
  *    -> Routes directly to http://localhost:8000
@@ -27,6 +27,6 @@ export function getApiUrl(): string {
     return `${origin}/api`;
   }
 
-  // SSR fallback
-  return process.env.NEXT_PUBLIC_API_URL || "http://192.168.1.92:8000";
+  // SSR fallback: inside Docker Compose the backend is reachable by its service name
+  return process.env.NEXT_PUBLIC_API_URL || "http://backend:8000";
 }

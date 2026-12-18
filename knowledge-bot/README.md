@@ -1,22 +1,22 @@
 # Knowledge Bot Backend API & RAG Engine
 
-The core RAG (Retrieval-Augmented Generation) and Knowledge Graph engine for the Enterprise Knowledge Bot, powered by FastAPI, PostgreSQL, ChromaDB, MinIO S3 Object Storage, Celery, and NetworkX.
+The RAG (Retrieval-Augmented Generation) and Knowledge Graph engine for the Enterprise Knowledge Bot, built with FastAPI, PostgreSQL, ChromaDB, Celery, Redis, and NetworkX. In production it runs as the `backend` and `worker` services of the Docker Compose stack in the repository root (same image, `knowledge-bot-backend:local`).
 
 ---
 
 ## 🌟 Capabilities & Features
 
-- **Decoupled Architecture:** Runs with standalone **ChromaDB HTTP Server** (`CHROMA_HOST`, `CHROMA_PORT`), **MinIO S3 Object Storage**, **Redis 7**, and **PostgreSQL 15**.
-- **Organization Multi-Tenancy:** Hardened tenant isolation across vector, database, object storage, BM25, and knowledge graph queries.
-- **Role-Based Access Control (RBAC):** Dual-tier governance supporting Platform SuperAdmin (`is_platform_admin=True`), Tenant SuperAdmin, Tenant Admins, Editors, and standard Members.
-- **Multi-Tenant Knowledge Graph:** Rule-based + LLM entity-relationship extractor, NetworkX in-memory ego-subgraph search, PostgreSQL relational graph durability, and hybrid graph fusion context injection.
-- **Asynchronous Ingestion Stepper:** Celery background worker reports real-time ingestion states (`Parsing` $\rightarrow$ `Chunking` $\rightarrow$ `Summarizing` $\rightarrow$ `Embedding` $\rightarrow$ `Graph Extraction` $\rightarrow$ `Ready`) via `/tasks/{task_id}`.
-- **Distributed Cloud Storage:** Pluggable `StorageProvider` interface (`LocalStorageProvider`, `S3StorageProvider`) with multi-tenant canonical keys and authenticated presigned URLs.
-- **Advanced Hybrid Search:** Combines dense ChromaDB embeddings with sparse BM25 keyword matching via **Reciprocal Rank Fusion (RRF)**.
-- **Query Expansion & Routing:** LLM-generated query variations and automatic routing for CSV tabular data to a dedicated Pandas Agent.
-- **Cross-Encoder & MMR:** `ms-marco-MiniLM-L-6-v2` neural re-scoring and Jaccard-based Maximal Marginal Relevance diversity filtering.
-- **Observability & Cost Governance:** OpenTelemetry tracing spans, tenant monthly token budgets, automatic `HTTP 402` enforcement, and CSV telemetry exports.
-- **Multi-Provider LLM Factory:** Dynamic switching between OpenAI (`gpt-4o-mini`), Mistral (`mistral-small`), and Groq (`openai/gpt-oss-120b`).
+- **Decoupled Services:** Talks to a standalone **ChromaDB HTTP server** (`CHROMA_HOST`, `CHROMA_PORT`), **Redis 7.4**, and **PostgreSQL 16**.
+- **Organization Multi-Tenancy:** Tenant isolation across vector, database, document storage, BM25, and knowledge graph queries.
+- **Role-Based Access Control (RBAC):** Platform SuperAdmin (`is_platform_admin=True`), Tenant SuperAdmin, Tenant Admins, Editors, and Members.
+- **Multi-Tenant Knowledge Graph:** Rule-based + LLM entity-relationship extractor, NetworkX in-memory ego-subgraph search, PostgreSQL persistence, and graph context injection.
+- **Asynchronous Ingestion Stepper:** The Celery worker reports ingestion stages (`Parsing` $\rightarrow$ `Chunking` $\rightarrow$ `Summarizing` $\rightarrow$ `Embedding` $\rightarrow$ `Graph Extraction` $\rightarrow$ `Ready`) via `/tasks/{task_id}`.
+- **Pluggable Storage:** `StorageProvider` interface (`LocalStorageProvider`, `S3StorageProvider`) in `src/storage.py`. The deployed stack uses `STORAGE_BACKEND=local`.
+- **Hybrid Search:** Dense ChromaDB embeddings plus sparse BM25 keyword matching, merged with **Reciprocal Rank Fusion (RRF)**.
+- **Query Expansion & Routing:** LLM-generated query variations and routing of CSV questions to a Pandas agent.
+- **Cross-Encoder & MMR:** `ms-marco-MiniLM-L-6-v2` re-scoring on ONNX Runtime, then word-overlap MMR diversity filtering ($\lambda = 0.1$).
+- **Cost Governance:** Per-tenant monthly token budgets (default 500,000) with `HTTP 402` enforcement; tracing spans sent to Langfuse when configured.
+- **Multi-Provider LLM Factory:** Groq (default, `openai/gpt-oss-120b`), OpenAI (`gpt-4o-mini`), and Mistral (`mistral-small-latest`).
 
 ---
 
@@ -24,15 +24,15 @@ The core RAG (Retrieval-Augmented Generation) and Knowledge Graph engine for the
 
 | Layer | Technology |
 |---|---|
-| **API Framework** | FastAPI (Python 3.11) |
-| **Relational Database** | PostgreSQL 15 (SQLAlchemy ORM) |
-| **Vector Store** | ChromaDB (Standalone HTTP Server v0.5.20) |
-| **Object Storage** | MinIO S3 (AWS SDK / Boto3 compatibility) |
-| **Knowledge Graph** | NetworkX (In-Memory MultiDiGraph) + PostgreSQL Persistence |
-| **Task Queue & Broker** | Celery 5 + Redis 7 |
-| **RAG & Orchestration** | LangChain, Rank-BM25, Sentence-Transformers |
+| **API Framework** | FastAPI + Uvicorn (Python 3.12) |
+| **Relational Database** | PostgreSQL 16 (SQLAlchemy ORM) |
+| **Vector Store** | ChromaDB (standalone HTTP server, v0.5.20) |
+| **Document Storage** | Local files (deployed); S3 / MinIO provider available |
+| **Knowledge Graph** | NetworkX (in-memory MultiDiGraph) + PostgreSQL persistence |
+| **Task Queue & Broker** | Celery 5.4 + Redis 7.4 |
+| **RAG & Orchestration** | LangChain, rank-bm25, ONNX Runtime (MiniLM embeddings + cross-encoder) |
 | **Document Parsers** | PyPDF, python-docx, Tesseract OCR (`pytesseract`, `pdf2image`) |
-| **Observability** | OpenTelemetry, Prometheus-compatible telemetry metrics |
+| **Observability** | Custom tracing spans (`src/telemetry.py`), optional Langfuse |
 
 ---
 
@@ -41,112 +41,60 @@ The core RAG (Retrieval-Augmented Generation) and Knowledge Graph engine for the
 ```text
 knowledge-bot/
 ├── api/
-│   ├── admin.py            # Admin statistics, user roles, access requests, global docs
-│   ├── auth.py             # User registration, JWT login, join-code verification, role requests
-│   ├── dependencies.py     # Database session, tenant isolation & RBAC dependency injection
-│   ├── graph.py            # Knowledge Graph endpoints (/stats, /subgraph, /entity, /rebuild, /clear)
-│   ├── main.py             # Chat sessions, query execution, task polling (/tasks/{id})
-│   ├── organizations.py    # Organization lifecycle, join codes, superadmin transfers
-│   ├── platform.py         # Cross-tenant platform superadmin audit endpoints
-│   └── telemetry.py        # Token consumption analytics & CSV usage exports
+│   ├── main.py             # App setup, chat sessions, /query (streamed), /upload, documents, /tasks/{id}, health
+│   ├── auth.py             # Registration, JWT login, join codes, role requests, OAuth login, tenant domains
+│   ├── admin.py            # Admin statistics, user roles, access requests, global docs, activity export
+│   ├── platform.py         # Cross-tenant platform superadmin endpoints (budgets, CSV export)
+│   ├── graph.py            # Knowledge Graph endpoints (/graph/stats, /subgraph, /entity, /rebuild, ...)
+│   ├── sso.py              # Enterprise SSO (/auth/sso/...: SAML, OIDC, discovery, revocation)
+│   ├── dependencies.py     # DB session, current user, tenant isolation & RBAC dependencies
+│   └── limiter.py          # Redis-backed rate limits
 ├── src/
-│   ├── generation/
-│   │   └── llm_chain.py    # Prompt templates, citation extraction, token streaming, graph fusion
-│   ├── graph/
-│   │   ├── base.py         # Abstract BaseGraphStore interface & data structures
-│   │   ├── extractor.py    # Rule-based + LLM entity and relationship extraction
-│   │   ├── fusion.py       # Ego-subgraph search & markdown graph context synthesis
-│   │   └── networkx_store.py # Multi-tenant NetworkX graph store backed by PostgreSQL
-│   ├── ingestion/
-│   │   ├── chunker.py      # Recursive character text splitting
-│   │   └── document_loader.py # Multi-format parsers (PDF, DOCX, TXT, CSV) with OCR fallback
-│   ├── retrieval/
-│   │   ├── retriever.py    # Facade: query expansion, RRF hybrid search, CrossEncoder, MMR
-│   │   ├── router.py       # Query intent router (detects tabular CSV vs textual intent)
-│   │   ├── summarizer.py   # Document executive summary generator
-│   │   ├── tabular_agent.py# Pandas DataFrame query execution agent
-│   │   └── vector_store.py # ChromaDB client interface (HTTP & persistent)
-│   ├── storage/
-│   │   ├── base.py         # StorageProvider abstract base interface
-│   │   ├── local_storage.py# Local filesystem storage implementation
-│   │   └── s3_storage.py   # MinIO / AWS S3 distributed object storage implementation
-│   ├── telemetry/
-│   │   └── meter.py        # OpenTelemetry tracing, tenant token accounting & budget caps
-│   ├── config.py           # Centralized environment settings & startup validator
-│   ├── database.py         # SQLAlchemy engine, session maker & bootstrap migrations
-│   ├── llm_factory.py      # Dynamic LLM provider factory (OpenAI, Mistral, Groq)
-│   ├── logger.py           # Structured logging configuration
-│   ├── models.py           # Database models (Tenant, User, Node, Edge, Usage, Session, Message)
-│   └── worker.py           # Celery application & asynchronous ingestion worker tasks
+│   ├── generation/llm_chain.py  # Prompts, condensing, streaming, graph context fusion
+│   ├── graph/              # base.py, extractor.py, fusion.py, networkx_store.py
+│   ├── ingestion/          # chunker.py, document_loader.py (PDF + OCR, DOCX, TXT, CSV)
+│   ├── retrieval/          # retriever.py, router.py, summarizer.py, tabular_agent.py,
+│   │                       # vector_store.py, onnx_models.py
+│   ├── sso/                # base.py, saml.py, oidc.py, revocation.py, validators.py
+│   ├── activity.py         # Tenant audit log helpers
+│   ├── auth.py             # Password hashing, JWT creation
+│   ├── cache.py            # Redis client and cache helpers
+│   ├── config.py           # Settings and startup validation
+│   ├── database.py         # SQLAlchemy engine, sessions, startup schema updates, budget helpers
+│   ├── llm_factory.py      # LLM provider factory (Groq, OpenAI, Mistral)
+│   ├── logger.py           # Logging setup
+│   ├── models.py           # SQLAlchemy models
+│   ├── oauth.py            # Google / GitHub / Microsoft login
+│   ├── storage.py          # Local and S3 storage providers
+│   ├── telemetry.py        # Token counting, tracing spans, Langfuse client
+│   └── worker.py           # Celery app and ingestion tasks
 ├── scripts/
-│   ├── healthcheck.py      # Container liveness & readiness check probe
-│   ├── migrate_local_to_s3.py # Migration tool to transfer local files to S3/MinIO
-│   └── verify_multi_tenancy.py # Comprehensive 23-check multi-tenancy diagnostic suite
-└── tests/
-    ├── test_api.py         # API endpoints & session management tests
-    ├── test_chunker.py     # Chunking correctness tests
-    ├── test_document_loader.py # Multi-format loader tests
-    ├── test_graph.py       # Knowledge Graph isolation, traversal & cascade deletion tests
-    └── test_rag_evaluation.py # Quantitative RAG evaluation benchmarks
+│   ├── healthcheck.py      # Docker health check probe
+│   ├── verify_multi_tenancy.py # Multi-tenancy diagnostic (writes test records; dev stacks only)
+│   ├── test_live_ingest_query.py # End-to-end upload → index → query check
+│   └── migrate_uploads_to_minio.py # Copy local uploads to S3 / MinIO (optional S3 backend)
+├── tests/                  # test_api, test_chunker, test_document_loader, test_graph, test_sso,
+│                           # test_rag_evaluation (not copied into the image)
+├── Dockerfile              # Backend + worker image
+├── requirements.txt        # Runtime dependencies
+└── requirements-dev.txt    # pytest, ragas and other dev tools
 ```
 
 ---
 
-## ⚙️ Configuration & Environment Variables
+## ⚙️ Configuration
 
-Copy `.env.example` to `.env` and configure:
+All settings come from the repository-root `.env` (copy `.env.example`, `chmod 600`). `docker-compose.yml` passes them to the `backend` and `worker` containers and builds the connection URLs itself:
 
-```env
-# Database & Broker Connections
-DATABASE_URL=postgresql://postgres:password@db:5432/chatdb
-REDIS_URL=redis://redis:6379/0
-CHROMA_HOST=chromadb
-CHROMA_PORT=8000
+- `DATABASE_URL` → `postgresql://…@db:5432/chatdb`, `REDIS_URL` → `redis://:…@redis:6379/0`, `CHROMA_HOST=chromadb`, `CHROMA_PORT=8000`, `STORAGE_BACKEND=local`.
+- You set: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `LLM_PROVIDER` (default `groq`) and its API key, `CORS_ORIGINS`, SSO / OAuth settings, `GRAPH_ENABLED`, `GRAPH_EXTRACTION_MODE`, `KB_DATA_ROOT`.
 
-# Object Storage Backend
-STORAGE_BACKEND=s3
-S3_ENDPOINT_URL=http://minio:9000
-S3_PUBLIC_ENDPOINT_URL=http://localhost:9010
-S3_ACCESS_KEY=minioadmin
-S3_SECRET_KEY=minioadmin
-S3_BUCKET_NAME=enterprise-documents
-S3_REGION=us-east-1
-
-# Knowledge Graph Configuration
-GRAPH_ENABLED=true
-GRAPH_BACKEND=networkx
-GRAPH_EXTRACTION_MODE=hybrid
-GRAPH_MAX_HOPS=2
-GRAPH_MAX_SUBGRAPH_NODES=30
-
-# Observability & Telemetry
-ENABLE_TELEMETRY=true
-
-# LLM Provider Configuration ("openai", "mistral", or "groq")
-LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-
-# Security & Limits
-SECRET_KEY=your_jwt_secret_key_here
-MAX_FILE_SIZE_MB=50
-MAX_QUERY_LENGTH=2000
-```
+Other defaults live in `src/config.py` (for example `MAX_FILE_SIZE_MB=50`, `MAX_QUERY_LENGTH=2000`, `CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`, `RETRIEVAL_TOP_K=8`, `GRAPH_MAX_HOPS=2`).
 
 ---
 
-## 🧪 Testing & Verification
+## 🧪 Testing
 
-Run the full unit and integration test suite:
-```bash
-pytest tests/test_chunker.py tests/test_document_loader.py tests/test_api.py tests/test_graph.py -v
-```
+The tests use an in-memory SQLite database and mocks, so they need no running services. They are not in the production image; the root [README](../README.md#4-tests-and-diagnostics) shows how to run them in a throwaway container from the backend image (last run: 62 passed).
 
-Run the 23-check enterprise multi-tenancy diagnostic verification:
-```bash
-python scripts/verify_multi_tenancy.py
-```
-
-Run quantitative RAG quality evaluation benchmarks:
-```bash
-pytest tests/test_rag_evaluation.py -v
-```
+`tests/test_rag_evaluation.py` needs a live LLM key and the packages in `requirements-dev.txt`.

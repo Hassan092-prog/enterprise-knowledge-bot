@@ -1,8 +1,8 @@
 # Strategic Engineering Roadmap & Milestones
 
 **Project:** Enterprise Knowledge Bot  
-**Version:** 2.0 (PostgreSQL + Standalone ChromaDB + Celery + Next.js 15)  
-**Status:** Production-Ready Core, Scaling to Enterprise Cloud
+**Version:** 2.0 (PostgreSQL 16 + ChromaDB 0.5.20 + Celery + Next.js 15, Docker Compose)  
+**Status:** Deployed on a single server as a hardened Docker Compose stack
 
 ---
 
@@ -14,16 +14,16 @@
 | **Phase 2** | **Hybrid Vector Store Architecture** | ChromaDB, BM25, and metadata indexing | ✅ **Completed** |
 | **Phase 3** | **Tabular Data Agent & Routing** | In-memory Pandas agent for CSV math | ✅ **Completed** |
 | **Phase 4** | **Generation & Precise Citations** | LangChain prompt chains, executive summaries | ✅ **Completed** |
-| **Phase 5** | **Relational Migration & Auth** | PostgreSQL 15, JWT authentication, sessions | ✅ **Completed** |
-| **Phase 6** | **Next.js 15 Streaming Frontend** | React 19, Markdown SSE streaming, mentions | ✅ **Completed** |
+| **Phase 5** | **Relational Migration & Auth** | PostgreSQL, JWT authentication, sessions | ✅ **Completed** |
+| **Phase 6** | **Next.js 15 Streaming Frontend** | React 19, streamed Markdown answers, mentions | ✅ **Completed** |
 | **Phase 7** | **Advanced Retrieval & Worker Scaling** | Standalone ChromaDB, Celery + Redis, RRF, CrossEncoder, MMR, 3-tier RBAC | ✅ **Completed** |
 | **Phase 8** | **Ingestion Transparency & Polling** | Real-time upload status & task polling | ✅ **Completed** |
-| **Phase 9** | **Distributed Object Storage (MinIO/S3)** | Decoupled cloud document storage & presigned URLs | ✅ **Completed** |
+| **Phase 9** | **Pluggable Document Storage** | Storage provider interface; S3/MinIO backend available, local storage deployed | ✅ **Completed** |
 | **Phase 10** | **Graph RAG & Knowledge Graph Engine** | Multi-tenant NetworkX/PostgreSQL Graph Store & Subgraph Fusion | ✅ **Completed** |
-| **Phase 11** | **Observability & Cost Governance** | OpenTelemetry spans, tenant token accounting & budget caps | ✅ **Completed** |
+| **Phase 11** | **Observability & Cost Governance** | Tracing spans (Langfuse), tenant token accounting & budget caps | ✅ **Completed** |
 | **Phase 12** | **Enterprise SSO & SAML / OAuth2** | Corporate Identity Providers (Okta / Azure AD / OIDC) | ✅ **Completed** |
-| **Phase 13** | **Native Linux Migration & Resource Optimization** | Nginx Reverse Proxy + Systemd User Units (9 GB storage reclaimed) | ✅ **Completed** |
-| **Phase 14** | **Backup & Disaster Recovery** | Nightly systemd backups & verified restore drill | ✅ **Completed** |
+| **Phase 13** | **Backup & Disaster Recovery** | Nightly backups & non-destructive restore drill | ✅ **Completed** |
+| **Phase 14** | **Hardened Docker Deployment & Operations** | Docker Compose stack, host nginx, ONNX models, monthly rebuild & audit | ✅ **Completed** |
 
 ---
 
@@ -43,20 +43,20 @@ Previously, `/upload` queued an asynchronous Celery task and immediately returne
 
 ---
 
-### Phase 9: Distributed Object Storage (MinIO / S3) ✅ Completed
+### Phase 9: Pluggable Document Storage ✅ Completed
 **Problem Statement:**  
 Document files were originally written to local disk directories (`data/uploads`) mounted via Docker volumes, creating brittle coupling in multi-node cloud environments.
 
 **Delivered Capabilities:**
-1. **S3 / MinIO Storage Backend:**
-   - Abstracted storage behind a pluggable `StorageProvider` interface (`LocalStorageProvider`, `S3StorageProvider`).
-   - Added MinIO container (`knowledge-bot-minio`, ports `9010`/`9011`) with AWS SDK S3 client compatibility.
+1. **Storage Provider Interface (`src/storage.py`):**
+   - Abstracted storage behind a pluggable `StorageProvider` interface (`LocalStorageProvider`, `S3StorageProvider`), selected by `STORAGE_BACKEND`.
+   - The deployed stack uses `STORAGE_BACKEND=local` (files under the host data folder). The S3 provider works with MinIO or AWS S3 but is not deployed.
 2. **Multi-Tenant Canonical Storage Paths:**
    - Documents segregated under `tenants/{tenant_id}/users/{user_id}/{filename}` and `tenants/{tenant_id}/global/{filename}`.
-3. **Presigned Upload & Download URLs:**
-   - Fast, secure file streaming and direct browser downloads via authenticated presigned GET/PUT URLs.
+3. **Downloads:**
+   - Authenticated downloads through `/documents/{filename}/download`; with the S3 backend, presigned URLs.
 4. **Data Migration Tooling:**
-   - Executable migration script (`scripts/migrate_local_to_s3.py`) with dry-run verification and automatic cascade deletion.
+   - `knowledge-bot/scripts/migrate_uploads_to_minio.py` copies local uploads into S3/MinIO, with a dry-run mode, for a future switch to the S3 backend.
 
 ---
 
@@ -83,14 +83,14 @@ Pure vector similarity struggles with multi-hop relationships across enterprise 
 Enterprise production operations require fine-grained visibility into token usage, cost per tenant, query response latencies, and hard spending caps to prevent budget overruns.
 
 **Delivered Capabilities:**
-1. **OpenTelemetry Telemetry & Tracing:**
-   - `TelemetryMeter` emitting structured tracing spans across RAG query pipelines, retrieval stages, and LLM completions.
+1. **Tracing (`src/telemetry.py`):**
+   - `RAGTrace` / `TelemetrySpan` record spans across retrieval stages and LLM generations, and send them to Langfuse when `LANGFUSE_*` keys are set.
 2. **Multi-Tenant Token Accounting:**
-   - `TenantUsage` table tracking prompt, completion, and total tokens per tenant.
+   - Token usage (tiktoken estimate) kept per tenant in `tenants.current_month_tokens`, reset monthly via `budget_reset_at`.
 3. **Hard Monthly Budget Caps:**
-   - Dynamic monthly budget caps per tenant with automated `HTTP 402 Payment Required` rejection upon budget exhaustion.
+   - `tenants.monthly_token_budget` (default 500,000) with `HTTP 402 Payment Required` once it is used up; platform admins are exempt.
 4. **Usage Export & Monitoring:**
-   - Admin CSV telemetry exporter (`/telemetry/export`) and tenant usage breakdown metrics.
+   - Tenant activity CSV export (`/admin/activity/export`) and cross-tenant platform export (`/platform/export/csv`).
 
 ---
 
@@ -119,51 +119,41 @@ Enterprise organizations require single sign-on tied to corporate identity provi
    - **Auth Callback Handler (`frontend/app/auth/callback/page.tsx`):** Unified callback processing for OAuth2, SAML ACS redirects, and OIDC tokens.
    - **Admin Console (`frontend/app/admin/page.tsx`):** Dedicated "SSO & Directory Sync" tab with IdP metadata paste/upload, ACS endpoints copy tool, role mapping editor, and emergency session revocation.
 8. **Automated Verification & Diagnostics:**
-   - Added Check 24 to `knowledge-bot/scripts/verify_multi_tenancy.py` (24/24 diagnostic checks passed).
-   - Dedicated unit test suite in `knowledge-bot/tests/test_sso.py` (8/8 tests passed; full test suite: 29/29 passed (at the time of Phase 12)).
+   - Added SSO checks to `knowledge-bot/scripts/verify_multi_tenancy.py`.
+   - Dedicated unit test suite in `knowledge-bot/tests/test_sso.py`.
 
 ---
 
-### Phase 13: Native Linux Production Migration & Resource Optimization ✅ Completed
-**Problem Statement:**  
-Running all 7 services inside Docker containers incurred heavy multi-gigabyte storage overhead (base OS image layers, build caches, and virtualized filesystems) consuming over 71% (78 GB) of host disk space. Furthermore, internal Docker bridge proxying caused latency overhead on database, ChromaDB, and MinIO storage operations.
-
-**Delivered Capabilities:**
-1. **Native Host Runtimes:**
-   - Deployed CPU-optimized PyTorch (`torch-2.15.0+cpu`) in a dedicated Python 3.12 virtualenv, eliminating 4GB+ of unnecessary CUDA dependencies.
-   - Deployed native Node.js v22 standalone build for Next.js 15 with `@tailwindcss/oxide-linux-x64-gnu`.
-   - Extracted exact-match MinIO static binary into `/home/hassan/.local/bin/minio`.
-   - Wired native Redis 7 on `127.0.0.1:6379`.
-2. **Systemd User Units (`~/.config/systemd/user/`):**
-   - Configured non-root systemd units: `knowledge-bot-backend.service`, `knowledge-bot-worker.service`, `knowledge-bot-frontend.service`, `knowledge-bot-chroma.service`, `knowledge-bot-minio.service`.
-   - Activated user lingering (`/var/lib/systemd/linger/hassan`) ensuring services start on boot and remain active across session logouts.
-3. **Nginx Reverse Proxy & SSL Integration:**
-   - Configured `/etc/nginx/sites-available/knowledge.alphalabs.nurexia.co` with Let's Encrypt TLS:
-     - `/` &rarr; `http://127.0.0.1:3000` (Next.js Standalone).
-     - `/api/` &rarr; `http://127.0.0.1:8000/` (FastAPI) with `proxy_buffering off;` and `proxy_read_timeout 86400s;` for SSE streaming.
-4. **Bug Hardening & Performance Gains:**
-   - Resolved Celery result backend exception deserializer crash (`KeyError: 'exc_type'`) by changing reserved `FAILURE` state to `FAILED`.
-   - Resolved Next.js DNS timeout stalls (`http://backend:8000`) by targeting loopback `127.0.0.1:8000`.
-   - Corrected MinIO root-owned volume permissions to UID `1000:1000`.
-   - Database latency dropped to **1.39 ms**, Redis to **0.99 ms**, ChromaDB to **3.27 ms**, and MinIO storage to **3.38 ms**.
-5. **Storage Reclaimed:**
-   - Removed project containers and images, freeing **9 GB of disk space** (disk usage dropped from 71% to 63%, leaving 42 GB free).
-   - Server safety preserved: other Docker containers (`portfolio`, `twentycrm`, `taskmanager`, `ai-validation`) were completely untouched.
-
----
-
-### Phase 14: Backup & Disaster Recovery ✅ Completed
-*(Completed: Nightly automated backups & non-destructive restore drill)*
-1. **Automated Nightly Backup Script (`scripts/backup/kb_backup.sh`):**
-   - Backs up PostgreSQL (`chatdb.dump` via `pg_dump -Fc` + `~/.pgpass`), Redis (`redis.rdb` via `redis-cli --rdb`), MinIO (`minio.tar.gz`), ChromaDB (`chroma.tar.gz` with brief stop/restart and `EXIT` trap safety; 3s observed downtime), and runtime systemd/Nginx/`.env.production` configs into `~/backups/knowledge-bot/<YYYY-MM-DD_HHMM>/` (mode `0700`).
-   - Generates `MANIFEST.txt` with byte sizes, SHA-256 checksums, and a trailing `SUCCESS` line, and enforces 7-day retention while always keeping the newest backup.
-2. **Systemd Timer Automation (`scripts/backup/systemd/`):**
-   - Installed `knowledge-bot-backup.service` and `knowledge-bot-backup.timer` (`OnCalendar=*-*-* 03:30:00`, `Persistent=true`, `RandomizedDelaySec=300`) under `~/.config/systemd/user/`.
+### Phase 13: Backup & Disaster Recovery ✅ Completed
+1. **Nightly Backup Script (`scripts/backup/kb_backup.sh`):**
+   - Backs up PostgreSQL (`chatdb.dump` via `pg_dump -Fc` inside the `db` container, checked with `pg_restore --list`), Redis (`redis.rdb`), ChromaDB (`chroma.tar.gz`, container paused for a few seconds), uploaded documents (`data.tar.gz`), and `config/` (`.env`, `docker-compose.yml`) into `/mnt/SG1T/backups/knowledge-bot/<YYYY-MM-DD_HHMMSS>/` (mode `0700`).
+   - Writes `MANIFEST.txt` with SHA-256 checksums and a trailing `SUCCESS` line; keeps 7 days; refuses to run if the backup disk is not mounted.
+2. **Systemd Timer (`scripts/backup/systemd/`):**
+   - System units `knowledge-bot-backup.service` and `knowledge-bot-backup.timer` (03:00 India time = 21:30 UTC, `Persistent=true`, `RandomizedDelaySec=300`).
 3. **Non-Destructive Restore Drill (`scripts/backup/kb_restore_drill.sh`):**
-   - Refuses `chatdb` as target; verifies `MANIFEST.txt` SHA-256 checksums and `SUCCESS` marker, restores `chatdb.dump` into scratch database `kb_restore_drill` (verified matching row counts across `tenants`, `users`, `chat_sessions`, `chat_messages`, `knowledge_nodes`, `knowledge_edges`, `tenant_sso_configs`), checks `redis.rdb` with `redis-check-rdb` (77 keys), verifies MinIO object count/bytes (12 files, 33,444 bytes), checks Chroma SQLite `PRAGMA integrity_check=ok` and `embeddings` count (83, matching live Chroma), and drops `kb_restore_drill` + `/tmp/kb-restore-drill` on exit.
+   - Refuses `chatdb` as a target; verifies the manifest, restores `chatdb.dump` into the scratch database `kb_restore_drill` and compares row counts for every table, checks `redis.rdb` with `redis-check-rdb`, compares the restored documents with the live data folder, checks the Chroma SQLite file with `PRAGMA integrity_check` and compares its embeddings count with live ChromaDB, then drops the scratch database and work folder.
+
+---
+
+### Phase 14: Hardened Docker Deployment & Operations ✅ Completed
+1. **Docker Compose Stack (`docker-compose.yml`):**
+   - Six services: `frontend`, `backend`, `worker`, `redis`, `chromadb`, `db` (PostgreSQL 16).
+   - Every container: non-root user, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, CPU / memory / pids limits, health checks.
+   - Only `frontend` (3000) and `backend` (8000) are published, on `127.0.0.1`. Databases sit on an internal network with no internet access; Redis requires a password.
+2. **Host nginx Front Door (`deploy/nginx/`):**
+   - `/` to the frontend and `/api/` to the backend, with buffering off for streamed answers; optional HTTP basic-auth gate (`LOGIN-GATE.md`).
+   - The backend trusts `X-Forwarded-For` only from the pinned Docker `web` subnet.
+3. **Lean Images:**
+   - Local embedding and cross-encoder models run on ONNX Runtime instead of PyTorch, which keeps the backend image small.
+4. **Supply-Chain Hygiene:**
+   - Pinned, upgraded dependencies; Dependabot for pip, npm, Docker and GitHub Actions.
+   - Monthly rebuild & audit (`scripts/maintenance/kb_monthly_rebuild.sh`, timer on the first Sunday of each month): fresh images, offline import checks, `pip-audit` / `npm audit`, smoke tests, and automatic rollback to the previous images on failure.
 
 ---
 
 ## 🛠️ Verification & Next Steps
 
-All 13 core engineering phases have been implemented and verified with passing unit tests (63/63 passed), multi-tenancy diagnostic checks (24/24 passed), live ingestion benchmarks (3.72s), and live LLM streaming. Security hardening passes completed since Phase 13 include SAML replay/XSW protection, OIDC CSRF/nonce fail-closed validation, task-ownership IDOR protection, Knowledge Graph rate limits and token budget enforcement, and production exception masking. All future initiatives require explicit user authorization before execution.
+- **Unit tests:** 62 passed (run in a throwaway container from the backend image; see the README). `tests/test_rag_evaluation.py` needs a live LLM key and is run separately.
+- **Backups:** nightly backups verified by the restore drill.
+- Security hardening completed along the way includes SAML replay/XSW protection, OIDC CSRF/nonce validation, task-ownership IDOR protection, Knowledge Graph rate limits, token budget enforcement, and production error masking.
+- All future initiatives require explicit user authorization before execution.
