@@ -123,6 +123,8 @@ services:
     image: knowledge-bot-backend:local
     environment:
       <<: *app-env
+      # false = new accounts need an organization join code (see README)
+      ALLOW_OPEN_REGISTRATION: ${ALLOW_OPEN_REGISTRATION:-false}
       # Trust X-Forwarded-For only from the pinned 'web' subnet (the Docker gateway that
       # host nginx arrives through, and the frontend's /api rewrite). uvicorn 0.34 walks
       # the header right-to-left and returns the first address NOT in this range, so a

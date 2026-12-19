@@ -1110,8 +1110,9 @@ def test_oidc_nonce_generation_and_callback_verification():
     assert "nonce verification failed" in cb_res.json()["detail"]
 
 
-def test_register_blocked_when_enforce_sso_enabled_and_rejects_empty_slug():
+def test_register_blocked_when_enforce_sso_enabled_and_rejects_empty_slug(monkeypatch):
     """Password registration cannot bypass TenantSSOConfig.enforce_sso or create empty slugs."""
+    monkeypatch.setattr("api.auth.ALLOW_OPEN_REGISTRATION", True)
     with TestingSessionLocal() as db:
         t2 = Tenant(id=2, name="SSO Locked Corp", slug="sso-locked-corp", join_code="ORG-LOCKED", status="active")
         db.add(t2)
@@ -1184,4 +1185,89 @@ def test_oidc_callback_fails_closed_when_cached_nonce_missing():
     assert "nonce verification failed" in res.json()["detail"]
 
 
+# ──────────────────────────────────────────────────────────────────
+# Invitation-only sign-up (ALLOW_OPEN_REGISTRATION=false, the default)
+# ──────────────────────────────────────────────────────────────────
 
+def _seed_join_code():
+    with TestingSessionLocal() as db:
+        db.query(Tenant).filter(Tenant.id == 1).update({"join_code": "ORG-INVITE01"})
+        db.add(Tenant(id=2, name="Paused Corp", slug="paused-corp", join_code="ORG-PAUSED01", status="suspended"))
+        db.add(Tenant(id=3, name="No Code Corp", slug="no-code-corp", join_code=None, status="active"))
+        db.commit()
+
+
+@pytest.mark.parametrize("extra", [
+    {},
+    {"company_name": "Brand New Corp"},
+    {"company_name": "Acme Corp"},
+    {"company_name": "No Code Corp", "join_code": ""},
+    {"join_code": "   "},
+    {"join_code": "ORG-WRONG000"},
+    {"join_code": "ORG-PAUSED01"},
+    {"username": "tenant_superadmin"},
+])
+def test_register_without_valid_join_code_is_refused(extra):
+    """Uninvited sign-ups get one identical 403 and create nothing."""
+    _seed_join_code()
+    with TestingSessionLocal() as db:
+        db.add(User(username="tenant_superadmin", role="superadmin", tenant_id=1))
+        db.commit()
+    with patch("api.auth.log_activity"):
+        res = client.post("/auth/register", json={"username": "stranger", "password": "Password123!", **extra})
+    assert res.status_code == 403
+    assert "by invitation only" in res.json()["detail"]
+    with TestingSessionLocal() as db:
+        assert db.query(User).count() == 1
+        assert db.query(Tenant).count() == 3
+
+
+def test_register_with_join_code_joins_that_organization_as_user():
+    """A join code decides the organization; a company name cannot override it."""
+    _seed_join_code()
+    with patch("api.auth.log_activity"):
+        res = client.post("/auth/register", json={
+            "username": "invited", "password": "Password123!",
+            "join_code": " ORG-INVITE01 ", "company_name": "No Code Corp",
+        })
+    assert res.status_code == 200
+    body = res.json()
+    assert (body["tenant_id"], body["role"], body["is_platform_admin"]) == (1, "user", False)
+
+
+def test_registration_mode_endpoint_and_open_mode(monkeypatch):
+    """Open mode still allows creating an organization."""
+    assert client.get("/auth/registration").json() == {"open": False}
+    monkeypatch.setattr("api.auth.ALLOW_OPEN_REGISTRATION", True)
+    assert client.get("/auth/registration").json() == {"open": True}
+    with patch("api.auth.log_activity"):
+        res = client.post("/auth/register", json={
+            "username": "founder", "password": "Password123!", "company_name": "Brand New Corp",
+        })
+    assert res.status_code == 200
+    assert res.json()["role"] == "superadmin"
+
+
+@pytest.mark.parametrize("email, join_code, expected", [
+    ("stranger@gmail.com", None, 403),
+    ("stranger@gmail.com", "ORG-WRONG000", 403),
+    ("invited@gmail.com", "ORG-INVITE01", 200),
+    ("colleague@acme.com", None, 200),
+])
+def test_oauth_signup_needs_join_code_or_approved_domain(email, join_code, expected):
+    """Social sign-up needs a join code, unless an admin approved the email domain."""
+    _seed_join_code()
+    profile = {"email": email, "oauth_id": f"g-{email}", "name": "New Person", "avatar_url": None}
+    with patch("api.auth._validate_and_consume_oauth_state"), \
+         patch("src.oauth.exchange_oauth_code", return_value=profile), \
+         patch("api.auth.log_activity"):
+        res = client.post("/auth/oauth/google/callback", json={
+            "code": "c", "redirect_uri": "http://localhost:3000/auth/callback", "state": "s",
+            "join_code": join_code, "company_name": "Brand New Corp",
+        })
+    assert res.status_code == expected
+    with TestingSessionLocal() as db:
+        assert db.query(User).count() == (1 if expected == 200 else 0)
+        assert db.query(Tenant).count() == 3
+    if expected == 200:
+        assert (res.json()["tenant_id"], res.json()["role"]) == (1, "user")

@@ -14,6 +14,7 @@ from src.models import User, AccessRequest, Tenant, TenantSSOConfig
 from api.dependencies import get_db, get_current_user
 from src.auth import verify_password, get_password_hash, create_user_token
 from src.activity import log_activity
+from src.config import ALLOW_OPEN_REGISTRATION
 from api.limiter import limiter, get_ip_rate_limit_key, get_user_rate_limit_key
 
 logger = logging.getLogger(__name__)
@@ -62,9 +63,28 @@ PUBLIC_EMAIL_DOMAINS = {
     "aol.com", "zoho.com", "gmx.com", "yandex.com",
 }
 
+def _require_invited_tenant(db: Session, join_code: Optional[str]) -> Tenant:
+    """Return the organization a join code belongs to, or refuse the sign-up."""
+    code = (join_code or "").strip()
+    tenant = db.query(Tenant).filter(Tenant.join_code == code).first() if code else None
+    # Same answer for a missing, wrong or suspended code, so nothing can be probed.
+    if tenant is None or tenant.status == "suspended":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sign-up is by invitation only. Ask your organization admin for a valid join code.",
+        )
+    return tenant
+
+@router.get("/registration")
+def get_registration_mode():
+    """Tells the sign-up page whether an organization join code is required."""
+    return {"open": ALLOW_OPEN_REGISTRATION}
+
 @router.post("/register", response_model=Token)
 @limiter.limit("5/minute", key_func=get_ip_rate_limit_key)
 def register(request: Request, user_data: UserCreate, db: Session = Depends(get_db)):
+    # Checked first, so uninvited callers cannot probe for existing usernames.
+    invited_tenant = None if ALLOW_OPEN_REGISTRATION else _require_invited_tenant(db, user_data.join_code)
     try:
         # Synchronize postgres auto-increment sequences before insertions
         from src.database import slugify, generate_join_code, engine
@@ -88,7 +108,9 @@ def register(request: Request, user_data: UserCreate, db: Session = Depends(get_
         
         tenant = None
         assigned_role = "user"
-        if user_data.company_name and user_data.company_name.strip():
+        if invited_tenant is not None:
+            tenant = invited_tenant
+        elif user_data.company_name and user_data.company_name.strip():
             company_clean = user_data.company_name.strip()
             slug = slugify(company_clean)
             if not slug:
@@ -527,7 +549,9 @@ def oauth_callback(request: Request, provider: str, request_body: OAuthCallbackR
 
     # 2b. Explicit company_name or join_code from request_body
     if not tenant:
-        if request_body.company_name and request_body.company_name.strip():
+        if not ALLOW_OPEN_REGISTRATION:
+            tenant = _require_invited_tenant(db, request_body.join_code)
+        elif request_body.company_name and request_body.company_name.strip():
             company_clean = request_body.company_name.strip()
             slug = slugify(company_clean)
             if not slug:

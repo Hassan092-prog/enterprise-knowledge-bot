@@ -146,6 +146,8 @@ chmod 600 .env
 # and the [YOU] values (at least GROQ_API_KEY). Set KB_DATA_ROOT to the host data folder.
 ```
 
+Sign-up is by invitation: a new account needs an organization's join code (shown to admins on the Admin page). Set `ALLOW_OPEN_REGISTRATION=true` in `.env` only if anyone should be able to sign up and create organizations.
+
 ### 2. Build and start
 ```bash
 docker compose up -d --build
@@ -178,7 +180,7 @@ docker run --rm --network none --read-only --tmpfs /tmp \
 rm -rf "$D"
 ```
 
-Last run: **62 passed**. `tests/test_rag_evaluation.py` is left out: it needs a live LLM key and `requirements-dev.txt`.
+Last run: **76 passed**. `tests/test_rag_evaluation.py` is left out: it needs a live LLM key and `requirements-dev.txt`.
 
 Two more scripts exist for development stacks. **Don't run them against production data** without a backup:
 - `scripts/verify_multi_tenancy.py`: a multi-tenancy diagnostic that creates and changes test tenants, users and transfers in the database it connects to.

@@ -95,6 +95,6 @@ Other defaults live in `src/config.py` (for example `MAX_FILE_SIZE_MB=50`, `MAX_
 
 ## 🧪 Testing
 
-The tests use an in-memory SQLite database and mocks, so they need no running services. They are not in the production image; the root [README](../README.md#4-tests-and-diagnostics) shows how to run them in a throwaway container from the backend image (last run: 62 passed).
+The tests use an in-memory SQLite database and mocks, so they need no running services. They are not in the production image; the root [README](../README.md#4-tests-and-diagnostics) shows how to run them in a throwaway container from the backend image (last run: 76 passed).
 
 `tests/test_rag_evaluation.py` needs a live LLM key and the packages in `requirements-dev.txt`.

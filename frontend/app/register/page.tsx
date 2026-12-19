@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { getApiUrl } from "@/lib/api";
@@ -14,7 +14,16 @@ export default function Register() {
   const [joinCode, setJoinCode] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  // Assume invitation-only until the server says otherwise
+  const [isOpen, setIsOpen] = useState(false);
   const router = useRouter();
+
+  useEffect(() => {
+    fetch(`${API_URL}/auth/registration`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setIsOpen(data?.open === true))
+      .catch(() => setIsOpen(false));
+  }, [API_URL]);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +37,7 @@ export default function Register() {
         body: JSON.stringify({
           username,
           password,
-          company_name: companyName.trim() || undefined,
+          company_name: isOpen ? companyName.trim() || undefined : undefined,
           join_code: joinCode.trim() || undefined,
         }),
       });
@@ -100,10 +109,12 @@ export default function Register() {
         </div>
 
         <h1 className="text-xl font-display font-semibold text-ink tracking-tight mb-1">
-          Register Organization / Member
+          {isOpen ? "Register Organization / Member" : "Join Your Organization"}
         </h1>
         <p className="text-xs text-muted mb-5">
-          Sign up with corporate SSO for instant domain routing, or provision a tenant workspace.
+          {isOpen
+            ? "Sign up with corporate SSO for instant domain routing, or provision a tenant workspace."
+            : "Sign-up is by invitation. Ask your organization admin for a join code."}
         </p>
 
         {error && (
@@ -112,7 +123,9 @@ export default function Register() {
           </div>
         )}
 
-        {/* 1-Click Social / OAuth SSO Options */}
+        {/* 1-Click Social / OAuth SSO Options (no join code field, so open sign-up only) */}
+        {isOpen && (
+        <>
         <div className="space-y-2 mb-4">
           <button
             type="button"
@@ -168,8 +181,11 @@ export default function Register() {
             <span className="bg-paper-2 px-2 text-muted">Or register manually</span>
           </div>
         </div>
+        </>
+        )}
 
         <form onSubmit={handleRegister} className="space-y-4">
+          {isOpen && (
           <div>
             <label className="block font-mono text-[11px] uppercase tracking-wider text-muted mb-1.5">
               Organization / Business Name
@@ -186,17 +202,22 @@ export default function Register() {
               If new, you will become the unique Tenant SuperAdmin.
             </p>
           </div>
+          )}
 
           <div>
             <label className="block font-mono text-[11px] uppercase tracking-wider text-muted mb-1.5">
-              Organization Join Code <span className="text-[10px] lowercase text-muted">(required only if joining existing company)</span>
+              Organization Join Code{" "}
+              {isOpen && (
+                <span className="text-[10px] lowercase text-muted">(required only if joining existing company)</span>
+              )}
             </label>
             <input
               type="text"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value)}
               className="w-full bg-paper border border-rule focus:border-accent focus:outline-none rounded-base py-2 px-3 text-sm text-ink placeholder:text-muted transition-colors font-mono"
-              placeholder="ORG-XXXXXX (leave blank if creating company)"
+              placeholder={isOpen ? "ORG-XXXXXXXX (leave blank if creating company)" : "ORG-XXXXXXXX"}
+              required={!isOpen}
             />
           </div>
 
@@ -234,9 +255,9 @@ export default function Register() {
             className="w-full py-2.5 px-4 rounded-base bg-accent hover:bg-accent-hover active:scale-[0.99] text-accent-ink text-xs font-mono uppercase tracking-wider font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus cursor-pointer flex items-center justify-center gap-2"
           >
             {isLoading ? (
-              <CyberSpinner size="sm" variant="ink" label="Provisioning Workspace..." />
+              <CyberSpinner size="sm" variant="ink" label={isOpen ? "Provisioning Workspace..." : "Creating Account..."} />
             ) : (
-              "Provision Workspace & Account →"
+              isOpen ? "Provision Workspace & Account →" : "Create Account →"
             )}
           </button>
         </form>

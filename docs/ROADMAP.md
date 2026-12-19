@@ -153,7 +153,7 @@ Enterprise organizations require single sign-on tied to corporate identity provi
 
 ## 🛠️ Verification & Next Steps
 
-- **Unit tests:** 62 passed (run in a throwaway container from the backend image; see the README). `tests/test_rag_evaluation.py` needs a live LLM key and is run separately.
+- **Unit tests:** 76 passed (run in a throwaway container from the backend image; see the README). `tests/test_rag_evaluation.py` needs a live LLM key and is run separately.
 - **Backups:** nightly backups verified by the restore drill.
 - Security hardening completed along the way includes SAML replay/XSW protection, OIDC CSRF/nonce validation, task-ownership IDOR protection, Knowledge Graph rate limits, token budget enforcement, and production error masking.
 - All future initiatives require explicit user authorization before execution.

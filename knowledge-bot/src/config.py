@@ -238,6 +238,10 @@ def get_tenant_upload_dir(tenant_id: int) -> Path:
     t_dir.mkdir(parents=True, exist_ok=True)
     return t_dir
 
+# Public sign-up. Off by default: a new account then needs a valid organization
+# join code, and new organizations cannot be created through sign-up.
+ALLOW_OPEN_REGISTRATION: bool = os.getenv("ALLOW_OPEN_REGISTRATION", "false").strip().lower() in ("true", "1", "yes")
+
 # Activity log retention
 ACTIVITY_LOG_RETENTION_DAYS: int = int(os.getenv("ACTIVITY_LOG_RETENTION_DAYS", "90"))
 
