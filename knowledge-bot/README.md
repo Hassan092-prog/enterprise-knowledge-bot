@@ -49,6 +49,7 @@ knowledge-bot/
 │   ├── sso.py              # Enterprise SSO (/auth/sso/...: SAML, OIDC, discovery, revocation)
 │   ├── dependencies.py     # DB session, current user, tenant isolation & RBAC dependencies
 │   └── limiter.py          # Redis-backed rate limits
+│   ├── demo.py             # Separate public portfolio demo app (own container, fictional documents)
 ├── src/
 │   ├── generation/llm_chain.py  # Prompts, condensing, streaming, graph context fusion
 │   ├── graph/              # base.py, extractor.py, fusion.py, networkx_store.py
@@ -95,6 +96,6 @@ Other defaults live in `src/config.py` (for example `MAX_FILE_SIZE_MB=50`, `MAX_
 
 ## 🧪 Testing
 
-The tests use an in-memory SQLite database and mocks, so they need no running services. They are not in the production image; the root [README](../README.md#4-tests-and-diagnostics) shows how to run them in a throwaway container from the backend image (last run: 76 passed).
+The tests use an in-memory SQLite database and mocks, so they need no running services. They are not in the production image; the root [README](../README.md#4-tests-and-diagnostics) shows how to run them in a throwaway container from the backend image (last run: 94 passed).
 
 `tests/test_rag_evaluation.py` needs a live LLM key and the packages in `requirements-dev.txt`.

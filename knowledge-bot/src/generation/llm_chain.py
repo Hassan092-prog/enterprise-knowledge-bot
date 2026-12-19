@@ -347,7 +347,7 @@ def _format_history_block(chat_history: Optional[List[dict]]) -> str:
     return "\n".join(lines)
 
 
-def _build_chain(streaming: bool = False):
+def _build_chain(streaming: bool = False, llm=None):
     """
     Build and return a LangChain LCEL chain with optional conversational history.
     """
@@ -362,7 +362,7 @@ def _build_chain(streaming: bool = False):
          "Provide a precise, cited answer based only on the context above. If the question refers to prior conversation, use the context to maintain continuity."),
     ])
 
-    llm = get_llm(streaming=streaming)
+    llm = llm or get_llm(streaming=streaming)
     parser = StrOutputParser()
     return prompt | llm | parser
 
@@ -439,9 +439,11 @@ def stream_answer(
     chunks: List[Document],
     chat_history: Optional[List[dict]] = None,
     graph_context: Optional[str] = None,
+    llm=None,
 ) -> Generator[str, None, None]:
     """
     Stream the LLM's answer token by token with conversational context and optional knowledge graph context.
+    Pass llm to use a specific model client instead of the configured default.
     """
     if not chunks and not graph_context:
         yield "No relevant documents were found to answer your question."
@@ -458,7 +460,7 @@ def stream_answer(
         query[:60], len(chunks), len(chat_history) if chat_history else 0
     )
 
-    chain = _build_chain(streaming=True)
+    chain = _build_chain(streaming=True, llm=llm)
 
     # .stream() is the LCEL streaming method — yields tokens as they arrive
     for token in chain.stream({

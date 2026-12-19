@@ -180,7 +180,7 @@ docker run --rm --network none --read-only --tmpfs /tmp \
 rm -rf "$D"
 ```
 
-Last run: **76 passed**. `tests/test_rag_evaluation.py` is left out: it needs a live LLM key and `requirements-dev.txt`.
+Last run: **94 passed**. `tests/test_rag_evaluation.py` is left out: it needs a live LLM key and `requirements-dev.txt`.
 
 Two more scripts exist for development stacks. **Don't run them against production data** without a backup:
 - `scripts/verify_multi_tenancy.py`: a multi-tenancy diagnostic that creates and changes test tenants, users and transfers in the database it connects to.
@@ -188,26 +188,38 @@ Two more scripts exist for development stacks. **Don't run them against producti
 
 ### 5. Backups & Restore
 
-`knowledge-bot-backup.timer` (system timer, 03:00 India time = 21:30 UTC, `Persistent=true`) runs [`scripts/backup/kb_backup.sh`](scripts/backup/kb_backup.sh) nightly into `/mnt/SG1T/backups/knowledge-bot/<YYYY-MM-DD_HHMMSS>/` (mode `0700`, 7-day retention):
+`knowledge-bot-backup.timer` (user timer, 03:00 India time = 21:30 UTC, `Persistent=true`) runs [`scripts/backup/kb_backup.sh`](scripts/backup/kb_backup.sh) nightly into `/mnt/SG1T/backups/knowledge-bot/<YYYY-MM-DD_HHMMSS>/` (mode `0700`, 7-day retention):
 
 - **Coverage:** PostgreSQL `chatdb.dump` (`pg_dump -Fc` via `docker compose exec`, checked with `pg_restore --list`), Redis `redis.rdb`, ChromaDB `chroma.tar.gz` (container paused for a few seconds), app data `data.tar.gz` (uploaded documents), `config/` (`.env` + `docker-compose.yml`), and `MANIFEST.txt` (SHA-256 checksums, last line `SUCCESS`).
 - **Safety:** Never restore into the live `chatdb` without an explicit decision and downtime. The restore drill only uses a scratch database (`kb_restore_drill`) and drops it afterwards.
 
 ```bash
 # On-demand backup and its log
-sudo systemctl start knowledge-bot-backup.service
-journalctl -u knowledge-bot-backup.service -n 50 --no-pager
+systemctl --user start knowledge-bot-backup.service
+journalctl --user -u knowledge-bot-backup.service -n 50 --no-pager
 
 # Non-destructive restore drill against the latest backup
 ./scripts/backup/kb_restore_drill.sh "$(ls -1dt /mnt/SG1T/backups/knowledge-bot/20*/ | head -n1)"
 
 # Timer schedule
-systemctl list-timers knowledge-bot-backup.timer
+systemctl --user list-timers "knowledge-bot-*"
 ```
 
-### 6. Monthly rebuild & audit
+### 6. Portfolio demo (optional)
 
-`knowledge-bot-rebuild.timer` (first Sunday of each month, 14:00 India time) runs [`scripts/maintenance/kb_monthly_rebuild.sh`](scripts/maintenance/kb_monthly_rebuild.sh): it rebuilds the images on fresh base layers, audits dependencies, and rolls back automatically if the new containers do not become healthy.
+The `demo` service ([`knowledge-bot/api/demo.py`](knowledge-bot/api/demo.py)) answers questions about three fictional documents for the public portfolio. It has no accounts, uploads, stored history or host port, and no connection to the app's databases or files. Only containers on the `kb-demo` network can reach it, at `http://knowledge-demo:8000`.
+
+- **Key:** put a separate Groq key in `.env.demo` (`GROQ_API_KEY=...`, `chmod 600`, git-ignored). Without it, the demo starts but answers with 503.
+- **Limits:** 2 AI calls a minute and 35 a day for the whole site, 300 characters per question. Repeated questions come from a temporary cache. The portfolio must add its own limit per visitor.
+- **Endpoints:** `GET /health`, `GET /demo/info`, and `POST /demo/ask` with `{"question": "..."}` or `{"preset": "incident"}`.
+
+```bash
+docker compose up -d demo
+```
+
+### 7. Monthly rebuild & audit
+
+`knowledge-bot-rebuild.timer` (user timer, first Sunday of each month, 14:00 India time) runs [`scripts/maintenance/kb_monthly_rebuild.sh`](scripts/maintenance/kb_monthly_rebuild.sh): it rebuilds the images on fresh base layers, audits dependencies, and rolls back automatically if the new containers do not become healthy.
 
 ### Access Points
 - **Web application:** [https://knowledge.alphalabs.nurexia.co](https://knowledge.alphalabs.nurexia.co) *(on the server: http://127.0.0.1:3000)*

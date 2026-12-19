@@ -194,7 +194,47 @@ services:
       resources:
         limits: {cpus: "1.0", memory: 1G, pids: 128}
 
+  # Public portfolio demo: three fictional documents, no accounts, nothing stored.
+  # Deliberately NOT on "data" or "web", no volumes, no host port, and none of the
+  # app's secrets. Its own Groq key is the only line in .env.demo.
+  demo:
+    <<: *hardening
+    image: knowledge-bot-backend:local   # same image as backend
+    command: ["uvicorn", "api.demo:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file:
+      - path: .env.demo
+        required: false
+    environment:
+      ENVIRONMENT: production
+      LLM_PROVIDER: groq
+      LLM_MODEL: openai/gpt-oss-20b     # not the main app's model, so Groq limits stay separate
+      LOG_LEVEL: WARNING                # INFO would log visitors' questions
+      REDIS_URL: redis://127.0.0.1:1/0  # no Redis here: fail fast instead of a DNS wait
+      ONNX_BATCH_SIZE: "4"              # about 600 MB instead of 1 GB
+      DEMO_MAX_PER_MINUTE: "2"
+      DEMO_MAX_PER_DAY: "35"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /app/data:size=8m,uid=1000,gid=1000
+      - /app/logs:size=8m,uid=1000,gid=1000
+    networks:
+      demo:
+        aliases: [knowledge-demo]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits: {cpus: "2.0", memory: 1G, pids: 128}
+
 networks:
+  # Shared only with the portfolio backend, which reaches http://knowledge-demo:8000.
+  demo:
+    name: kb-demo
   data:
     internal: true    # db, redis, chroma: no internet, no host ports
   web:

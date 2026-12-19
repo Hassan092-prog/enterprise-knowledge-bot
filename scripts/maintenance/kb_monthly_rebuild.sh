@@ -171,6 +171,12 @@ print(f"embedding parity OK (min cosine {cos.min():.6f})")
 PY
 SWITCHED=0
 
+# The portfolio demo uses the backend image. A problem there never rolls back the app.
+if [[ -n $(docker compose ps -q demo) ]]; then
+  if docker compose up -d --no-build --no-deps demo && wait_healthy demo; then log "demo container updated"
+  else log "WARNING: demo container is not healthy; the main app is fine"; fi
+fi
+
 # ---- 7. done ---------------------------------------------------------------------
 docker image rm knowledge-bot-backend:candidate knowledge-bot-frontend:candidate >/dev/null 2>&1 || true
 finish OK "new images live; previous kept as :previous; backend $(docker image inspect -f '{{.Size}}' knowledge-bot-backend:local | awk '{printf "%.2f GB", $1/1e9}')"

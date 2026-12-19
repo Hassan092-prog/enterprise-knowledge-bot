@@ -129,7 +129,7 @@ Enterprise organizations require single sign-on tied to corporate identity provi
    - Backs up PostgreSQL (`chatdb.dump` via `pg_dump -Fc` inside the `db` container, checked with `pg_restore --list`), Redis (`redis.rdb`), ChromaDB (`chroma.tar.gz`, container paused for a few seconds), uploaded documents (`data.tar.gz`), and `config/` (`.env`, `docker-compose.yml`) into `/mnt/SG1T/backups/knowledge-bot/<YYYY-MM-DD_HHMMSS>/` (mode `0700`).
    - Writes `MANIFEST.txt` with SHA-256 checksums and a trailing `SUCCESS` line; keeps 7 days; refuses to run if the backup disk is not mounted.
 2. **Systemd Timer (`scripts/backup/systemd/`):**
-   - System units `knowledge-bot-backup.service` and `knowledge-bot-backup.timer` (03:00 India time = 21:30 UTC, `Persistent=true`, `RandomizedDelaySec=300`).
+   - User units `knowledge-bot-backup.service` and `knowledge-bot-backup.timer` (03:00 India time = 21:30 UTC, `Persistent=true`, `RandomizedDelaySec=300`).
 3. **Non-Destructive Restore Drill (`scripts/backup/kb_restore_drill.sh`):**
    - Refuses `chatdb` as a target; verifies the manifest, restores `chatdb.dump` into the scratch database `kb_restore_drill` and compares row counts for every table, checks `redis.rdb` with `redis-check-rdb`, compares the restored documents with the live data folder, checks the Chroma SQLite file with `PRAGMA integrity_check` and compares its embeddings count with live ChromaDB, then drops the scratch database and work folder.
 
@@ -153,7 +153,7 @@ Enterprise organizations require single sign-on tied to corporate identity provi
 
 ## 🛠️ Verification & Next Steps
 
-- **Unit tests:** 76 passed (run in a throwaway container from the backend image; see the README). `tests/test_rag_evaluation.py` needs a live LLM key and is run separately.
+- **Unit tests:** 94 passed (run in a throwaway container from the backend image; see the README). `tests/test_rag_evaluation.py` needs a live LLM key and is run separately.
 - **Backups:** nightly backups verified by the restore drill.
 - Security hardening completed along the way includes SAML replay/XSW protection, OIDC CSRF/nonce validation, task-ownership IDOR protection, Knowledge Graph rate limits, token budget enforcement, and production error masking.
 - All future initiatives require explicit user authorization before execution.

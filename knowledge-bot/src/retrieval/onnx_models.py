@@ -20,7 +20,8 @@ import onnxruntime as ort
 from huggingface_hub import snapshot_download
 from tokenizers import Tokenizer
 
-_BATCH_SIZE = 32
+# Smaller batches give the same scores with much less memory
+_BATCH_SIZE = int(os.getenv("ONNX_BATCH_SIZE", "32"))
 
 
 def _resolve_repo(name: str) -> str:
