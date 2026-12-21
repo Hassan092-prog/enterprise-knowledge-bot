@@ -14,10 +14,10 @@
 # Last full resolve + pip-audit: 2026-12-08, 0 known vulnerabilities.
 
 # ── Core RAG framework (LangChain 1.x) ────────────────────────────────────
-langchain-core==1.9.2
+langchain-core==1.9.5
 langchain-community==0.4.2      # SQL agent toolkit (pulls in langchain-classic)
-langchain-openai==1.8.8
-langchain-mistralai==1.2.0
+langchain-openai==1.8.11
+langchain-mistralai==1.2.1
 langchain-groq==1.2.1
 langchain-text-splitters==1.2.0
 
@@ -25,39 +25,39 @@ langchain-text-splitters==1.2.0
 chromadb-client==0.5.20
 
 # ── Document parsers ──────────────────────────────────────────────────────
-pypdf==7.3.0             # PDF parsing
-python-docx==1.1.2       # DOCX parsing
+pypdf==7.4.1             # PDF parsing
+python-docx==1.2.0       # DOCX parsing
 pandas==2.2.3            # CSV parsing
 pytesseract==0.3.13      # OCR for scanned PDFs
-pdf2image==1.17.0        # PDF to image for OCR
+pdf2image==1.17.1        # PDF to image for OCR
 pillow==13.0.0           # image handling for OCR (pdf2image)
 
 # ── Backend API ───────────────────────────────────────────────────────────
-fastapi==0.165.2
-uvicorn==0.34.0
-python-multipart==0.0.34
-sqlalchemy==2.0.35
-psycopg2-binary==2.9.10
+fastapi==0.168.3
+uvicorn==0.58.0
+python-multipart==0.0.36
+sqlalchemy==2.1.10
+psycopg2-binary==2.9.13
 PyJWT==2.15.1
 cryptography==51.0.1
-passlib==1.7.4
+passlib==1.9.6
 bcrypt==4.1.2
 
 # ── Environment & config ──────────────────────────────────────────────────
 python-dotenv==1.2.4
 
 # ── LLM providers ─────────────────────────────────────────────────────────
-openai==3.66.0
-mistralai==3.11.0
+openai==3.73.0
+mistralai==3.12.0
 
 # ── Utilities ─────────────────────────────────────────────────────────────
 tiktoken==0.14.0         # Token counting (same tokeniser OpenAI uses)
-tqdm==4.67.1             # Progress bars during long ingestion jobs
+tqdm==4.70.2             # Progress bars during long ingestion jobs
 
 # ── Embeddings & reranking (local ONNX models) ────────────────────────────
 onnxruntime==1.32.0
 tokenizers==0.23.3
-huggingface-hub==2.6.0   # resolves the pinned model snapshots baked into the image
+huggingface-hub==2.8.0   # resolves the pinned model snapshots baked into the image
 cachetools==5.5.0
 
 # ── Knowledge graph ───────────────────────────────────────────────────────
@@ -68,20 +68,20 @@ rank_bm25==0.2.2
 nltk==3.10.4
 
 # ── Background Tasks (Celery & Redis) ─────────────────────────────────────
-celery[redis]==5.4.0
+celery[redis]==5.7.0
 kombu>=5.3.4,<5.5.0
 redis==5.0.3
 
 # ── Rate Limiting (slowapi & Redis) ───────────────────────────────────────
-slowapi==0.1.9
+slowapi==0.1.10
 limits==3.12.0
 
 # ── Object Storage (S3 provider; unused while STORAGE_BACKEND=local) ──────
-boto3==1.35.71
+boto3==1.45.3
 
 # ── Observability ─────────────────────────────────────────────────────────
 langfuse==2.36.1
-langsmith==0.16.9
+langsmith==0.18.0
 
 # ── Security floors for transitive dependencies ───────────────────────────
 filelock>=4.3.0
