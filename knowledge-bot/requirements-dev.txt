@@ -5,11 +5,11 @@
 -r requirements.txt
 
 # ── Testing ───────────────────────────────────────────────────────────────
-pytest==9.1.1
+pytest==9.2.0
 pytest-mock==3.17.0
 
 # ── Legacy Streamlit UI (app.py) ──────────────────────────────────────────
-streamlit==1.68.0
+streamlit==1.69.0
 
 # ── RAG quality evaluation ────────────────────────────────────────────────
 ragas==0.4.4
